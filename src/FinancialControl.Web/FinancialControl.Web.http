@@ -1,0 +1,6 @@
+@FinancialControl.Web_HostAddress = http://localhost:5217
+
+GET {{FinancialControl.Web_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
