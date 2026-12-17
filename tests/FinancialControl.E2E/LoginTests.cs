@@ -30,7 +30,7 @@ public class LoginTests : PageTest
     {
         var email = await CadastrarAsync();
         await EntrarAsync(email, Senha);
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync($"Olá, {email}");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
     }
 
     [Fact]

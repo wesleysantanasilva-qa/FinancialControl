@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Categorias from './Categorias'
 
 type Modo = 'entrar' | 'cadastrar'
 
@@ -80,6 +81,7 @@ export default function App() {
       <main>
         <h1>Olá, {usuario}</h1>
         <button type="button" onClick={sair}>Sair</button>
+        <Categorias />
       </main>
     )
 

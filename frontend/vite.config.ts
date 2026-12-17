@@ -7,6 +7,7 @@ export default defineConfig({
     proxy: {
       '/auth': 'http://localhost:5000',
       '/me': 'http://localhost:5000',
+      '/categorias': 'http://localhost:5000',
     },
   },
 })
