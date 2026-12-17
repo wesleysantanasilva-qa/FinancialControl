@@ -1,0 +1,77 @@
+# FinancialControl
+
+Sistema web de finanças pessoais, feito para aprender e praticar testes. Use apenas dados fictícios.
+
+## Stack
+
+- **Back:** C#, .NET 10, ASP.NET Core, Entity Framework Core, ASP.NET Core Identity
+- **Front:** React com TypeScript (Vite), pasta `frontend/`
+- **Banco:** PostgreSQL 18, via `docker-compose.yml`
+- **Testes:** xUnit, testes de API com Testcontainers, E2E com Playwright (C#)
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`)
+
+## Estrutura
+
+- `src/FinancialControl.Domain`: entidades e regras de negócio, sem dependências externas
+- `src/FinancialControl.Application`: casos de uso
+- `src/FinancialControl.Infrastructure`: EF Core, `AppDbContext`, migrations
+- `src/FinancialControl.Web`: API (Program.cs)
+- `tests/FinancialControl.Tests`: testes unitários e de API
+- `tests/FinancialControl.E2E`: testes E2E, **fora da solução de propósito**
+
+Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
+
+## Comandos
+
+- Testes unitários e de API (precisam do Docker aberto): `dotnet test FinancialControl.slnx`
+- Banco: `docker compose up -d db` e `docker compose stop db`
+- API: `dotnet run --project src/FinancialControl.Web` (porta 5000, ambiente Development)
+- Front: `cd frontend && npm run dev` (porta 5173; o proxy do Vite repassa as rotas da API, listadas em `frontend/vite.config.ts`: ao criar uma rota nova na API, inclua-a lá)
+- E2E (exige banco, API e front no ar): `dotnet test tests/FinancialControl.E2E`
+- Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
+
+## Regras de trabalho
+
+- **Nunca abra, leia nem mostre o arquivo `.env`.** A string de conexão local fica em user-secrets.
+- Nunca commite segredos, `.env`, `bin/`, `obj/` ou `node_modules/`.
+- Trabalhe sempre numa branch (`feature/...` ou `fix/...`) criada a partir da `master` atualizada. Nunca commite direto na `master`.
+- **Peça confirmação antes de `git push`, de abrir Pull Request e de qualquer merge.**
+- Rode os testes antes de commitar e só commite se passarem. Se algo falhar, mostre a saída completa.
+- Ao terminar, pare tudo o que você subiu (API, Vite, containers) e diga o resultado dos testes.
+- Antes do commit, confira `git status`: só devem entrar os arquivos da tarefa.
+- Não altere arquivos fora do escopo pedido. Se achar um problema em outro ponto, avise em vez de corrigir.
+- Não mexa nos jobs existentes do CI sem pedido explícito.
+
+## Testes
+
+- Cada regra de negócio e cada critério de aceite precisa de ao menos um teste.
+- Inclua casos de borda: vazio, repetido, limites, valores inválidos e isolamento entre usuários.
+- Testes de API usam Testcontainers (banco descartável) e e-mails únicos por teste.
+- Testes E2E cobrem o fluxo pela interface e cadastram os próprios dados.
+- Nomes de testes descrevem o comportamento, em português, no formato `Situacao_resultado_esperado`.
+
+## Convenções
+
+- Interface e mensagens de erro em português.
+- Valores monetários em `decimal`, arredondados em 2 casas.
+- Cada usuário só acessa os próprios dados. Acessar dado de outro usuário pelo ID retorna 404.
+- A autenticação usa cookie HttpOnly do Identity.
+
+## Regras de negócio fechadas
+
+- **Saldo projetado** = receitas previstas − despesas de consumo (incluindo faturas) − aportes de investimento.
+- **Saldo realizado** considera só o que foi recebido, pago ou aportado.
+- **Investimento** é cadastrado uma única vez, como aporte recorrente ligado a um objetivo. Aparece nos compromissos do mês, mas não nos gráficos de consumo. Ao marcar como feito, soma ao valor acumulado do objetivo.
+- **Fatura do cartão:** compra antes do fechamento entra na fatura aberta; compra no dia do fechamento ou depois vai para a próxima. O mês da fatura é o do vencimento. A primeira fatura é calculada automaticamente, com ajuste manual permitido.
+- **Parcelas:** a diferença de arredondamento vai para a 1ª parcela (R$ 100 em 3x = 33,34 + 33,33 + 33,33). A soma das parcelas é sempre igual ao total. Ao ajustar uma parcela, a diferença é redistribuída entre as demais em aberto. Parcelas de faturas pagas ficam bloqueadas.
+- **Recorrência:** se o dia não existe no mês, usa o último dia do mês (dia 31 em fevereiro cai em 28 ou 29).
+- **Estorno:** vira crédito na fatura aberta, sem alterar faturas pagas. Parcelas ainda não faturadas são removidas. A compra permanece no histórico como estornada.
+- **Comprometimento da renda:** consumo = (despesas + faturas do mês) ÷ receitas previstas; investimentos = aportes ÷ receitas previstas, mostrado à parte. Sem receita no mês, mostra "sem receita cadastrada".
+- **Pagamento parcial de fatura:** fica para a fase 3.
+
+## Fases
+
+1. **MVP:** login, categorias, receitas, despesas, saldo do mês.
+2. **Cartões:** cartões, compras, parcelas, faturas, estorno, recorrências, dashboard.
+3. **Evolução:** objetivos e aportes, relatórios, exportação, importação de planilha, alertas, pagamento parcial, MFA.
+4. **Avançado:** PWA, notificações, Open Finance.
