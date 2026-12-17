@@ -22,6 +22,104 @@ namespace FinancialControl.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("FinancialControl.Domain.Categorias.Categoria", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NomeNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("Padrao")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Tipo")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UsuarioId")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId", "Tipo", "NomeNormalizado")
+                        .IsUnique();
+
+                    b.ToTable("Categorias", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000001"),
+                            Nome = "Salário",
+                            NomeNormalizado = "SALÁRIO",
+                            Padrao = true,
+                            Tipo = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000002"),
+                            Nome = "Outras receitas",
+                            NomeNormalizado = "OUTRAS RECEITAS",
+                            Padrao = true,
+                            Tipo = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000003"),
+                            Nome = "Moradia",
+                            NomeNormalizado = "MORADIA",
+                            Padrao = true,
+                            Tipo = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000004"),
+                            Nome = "Alimentação",
+                            NomeNormalizado = "ALIMENTAÇÃO",
+                            Padrao = true,
+                            Tipo = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000005"),
+                            Nome = "Transporte",
+                            NomeNormalizado = "TRANSPORTE",
+                            Padrao = true,
+                            Tipo = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000006"),
+                            Nome = "Saúde",
+                            NomeNormalizado = "SAÚDE",
+                            Padrao = true,
+                            Tipo = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000007"),
+                            Nome = "Lazer",
+                            NomeNormalizado = "LAZER",
+                            Padrao = true,
+                            Tipo = 2
+                        },
+                        new
+                        {
+                            Id = new Guid("0b6f4b3e-0001-4c3a-9a10-000000000008"),
+                            Nome = "Educação",
+                            NomeNormalizado = "EDUCAÇÃO",
+                            Padrao = true,
+                            Tipo = 2
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -216,6 +314,14 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("FinancialControl.Domain.Categorias.Categoria", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

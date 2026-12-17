@@ -33,7 +33,7 @@ public class CadastroLogoutTests : PageTest
         await Page.GetByLabel("E-mail").FillAsync(email);
         await Page.GetByLabel("Senha").FillAsync(Senha);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Entrar", Exact = true }).ClickAsync();
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync($"Olá, {email}");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class CadastroLogoutTests : PageTest
 
         await CadastrarPelaTelaAsync(email, Senha);
 
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync($"Olá, {email}");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class CadastroLogoutTests : PageTest
         await CadastrarPelaTelaAsync(email, Senha);
 
         await Expect(Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("Este e-mail já está cadastrado");
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Criar conta");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Criar conta");
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class CadastroLogoutTests : PageTest
         await CadastrarPelaTelaAsync(NovoEmail(), "abc");
 
         await Expect(Page.GetByRole(AriaRole.Alert)).ToHaveTextAsync(new Regex("^A senha deve ter ao menos 6 caracteres"));
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Criar conta");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Criar conta");
     }
 
     [Fact]
@@ -75,10 +75,10 @@ public class CadastroLogoutTests : PageTest
         await EntrarAsync(email);
 
         await Page.GetByRole(AriaRole.Button, new() { Name = "Sair" }).ClickAsync();
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Entrar");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Entrar");
 
         await Page.ReloadAsync();
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Entrar");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Entrar");
     }
 
     [Fact]
@@ -90,6 +90,6 @@ public class CadastroLogoutTests : PageTest
 
         await Page.ReloadAsync();
 
-        await Expect(Page.GetByRole(AriaRole.Heading)).ToHaveTextAsync($"Olá, {email}");
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
     }
 }
