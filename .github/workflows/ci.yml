@@ -54,3 +54,101 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+
+  e2e:
+    name: Testes E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: financial
+          # Senha descartável, usada só neste banco efêmero do CI.
+          POSTGRES_PASSWORD: ci-e2e-descartavel
+          POSTGRES_DB: financialcontrol
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U financial -d financialcontrol"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      ConnectionStrings__Default: Host=localhost;Port=5432;Database=financialcontrol;Username=financial;Password=ci-e2e-descartavel
+      DOTNET_NOLOGO: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build da API e do projeto E2E
+        run: |
+          dotnet build src/FinancialControl.Web
+          dotnet build tests/FinancialControl.E2E
+
+      - name: Aplicar migrations
+        run: |
+          dotnet tool install --global dotnet-ef --version "10.*"
+          "$HOME/.dotnet/tools/dotnet-ef" database update \
+            --project src/FinancialControl.Infrastructure \
+            --startup-project src/FinancialControl.Web \
+            --no-build
+
+      - name: Instalar dependências do front
+        working-directory: frontend
+        run: npm ci
+
+      - name: Instalar Chromium do Playwright
+        run: pwsh tests/FinancialControl.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Subir API (5000) e front (5173)
+        run: |
+          mkdir -p logs
+          # Perfil "http" do launchSettings.json: porta 5000, ambiente Development.
+          nohup dotnet run --project src/FinancialControl.Web --no-build > logs/api.log 2>&1 &
+          nohup npm --prefix frontend run dev > logs/vite.log 2>&1 &
+
+      - name: Esperar API e front responderem
+        run: |
+          esperar() {
+            for i in $(seq 1 60); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "$1" || true)
+              if [ "$code" != "000" ]; then echo "$1 respondeu ($code)"; return 0; fi
+              sleep 2
+            done
+            echo "::error::$1 não respondeu em 120 s"; return 1
+          }
+          esperar http://localhost:5000/me
+          esperar http://localhost:5173/
+
+      - name: Testes E2E
+        run: >-
+          dotnet test tests/FinancialControl.E2E --no-build
+          --logger "trx;LogFileName=e2e.trx"
+          --results-directory ./resultados-e2e
+
+      - name: Publicar diagnóstico
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostico-e2e
+          if-no-files-found: ignore
+          path: |
+            logs/
+            resultados-e2e/
+            # Traces e screenshots do Playwright, se os testes passarem a gerá-los.
+            tests/FinancialControl.E2E/**/playwright-traces/
+            tests/FinancialControl.E2E/**/screenshots/
+            tests/FinancialControl.E2E/**/test-results/
