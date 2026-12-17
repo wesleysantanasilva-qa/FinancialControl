@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import Categorias from './Categorias'
+import Receitas from './Receitas'
 
 type Modo = 'entrar' | 'cadastrar'
+type Tela = 'categorias' | 'receitas'
 
 const SENHA_FRACA =
   'A senha deve ter ao menos 6 caracteres, com letra maiúscula, letra minúscula, número e símbolo'
@@ -27,6 +29,7 @@ export default function App() {
   const [usuario, setUsuario] = useState('')
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
+  const [tela, setTela] = useState<Tela>('categorias')
 
   useEffect(() => {
     buscarUsuario().then(setUsuario).finally(() => setCarregando(false))
@@ -67,6 +70,7 @@ export default function App() {
     setUsuario('')
     setSenha('')
     setModo('entrar')
+    setTela('categorias')
   }
 
   function trocarModo(novo: Modo) {
@@ -81,7 +85,11 @@ export default function App() {
       <main>
         <h1>Olá, {usuario}</h1>
         <button type="button" onClick={sair}>Sair</button>
-        <Categorias />
+        <nav aria-label="Seções">
+          <button type="button" aria-pressed={tela === 'categorias'} onClick={() => setTela('categorias')}>Categorias</button>{' '}
+          <button type="button" aria-pressed={tela === 'receitas'} onClick={() => setTela('receitas')}>Receitas</button>
+        </nav>
+        {tela === 'categorias' ? <Categorias /> : <Receitas />}
       </main>
     )
 
