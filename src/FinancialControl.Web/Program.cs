@@ -15,6 +15,11 @@ builder.Services
 var app = builder.Build();
 
 app.MapGroup("/auth").MapIdentityApi<IdentityUser>();
+app.MapPost("/auth/logout", async (SignInManager<IdentityUser> signIn) =>
+{
+    await signIn.SignOutAsync();
+    return Results.NoContent();
+});
 app.MapGet("/me", (ClaimsPrincipal user) => new { email = user.Identity!.Name })
    .RequireAuthorization();
 

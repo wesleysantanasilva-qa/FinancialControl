@@ -57,6 +57,70 @@ public class AuthTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(email, me.GetProperty("email").GetString());
     }
 
+    private Task<HttpResponseMessage> RegistrarAsync(string email, string password) =>
+        _client.PostAsJsonAsync("/auth/register", new { email, password });
+
+    private static async Task<IEnumerable<string>> CodigosDeErroAsync(HttpResponseMessage response)
+    {
+        var problema = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return problema.GetProperty("errors").EnumerateObject().Select(e => e.Name).ToList();
+    }
+
+    [Fact]
+    public async Task Cadastro_com_sucesso_permite_login()
+    {
+        var email = $"{Guid.NewGuid():N}@exemplo.com";
+
+        var cadastro = await RegistrarAsync(email, Senha);
+        var login = await LoginAsync(email, Senha);
+
+        Assert.Equal(HttpStatusCode.OK, cadastro.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cadastro_com_email_repetido_retorna_400()
+    {
+        var email = await CadastrarAsync();
+
+        var response = await RegistrarAsync(email, "Outra@456");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("DuplicateEmail", await CodigosDeErroAsync(response));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(email, "Outra@456")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("abc", "PasswordTooShort")]
+    [InlineData("senha@123", "PasswordRequiresUpper")]
+    [InlineData("SENHA@123", "PasswordRequiresLower")]
+    [InlineData("Senha@abc", "PasswordRequiresDigit")]
+    [InlineData("Senha1234", "PasswordRequiresNonAlphanumeric")]
+    public async Task Cadastro_com_senha_fraca_retorna_400(string senha, string codigo)
+    {
+        var email = $"{Guid.NewGuid():N}@exemplo.com";
+
+        var response = await RegistrarAsync(email, senha);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(codigo, await CodigosDeErroAsync(response));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(email, senha)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_encerra_a_sessao_por_cookie()
+    {
+        var email = await CadastrarAsync();
+        var login = await _client.PostAsJsonAsync("/auth/login?useCookies=true", new { email, password = Senha });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/me")).StatusCode);
+
+        var logout = await _client.PostAsync("/auth/logout", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/me")).StatusCode);
+    }
+
     [Fact]
     public async Task Sem_login_retorna_401()
     {
