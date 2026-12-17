@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+jobs:
+  backend:
+    name: Build e testes (API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restaurar
+        run: dotnet restore FinancialControl.slnx
+
+      - name: Build
+        run: dotnet build FinancialControl.slnx --no-restore -c Release
+
+      # Os testes de API usam Testcontainers (PostgreSQL em Docker),
+      # que já vem instalado no runner ubuntu-latest.
+      - name: Testes
+        run: dotnet test FinancialControl.slnx --no-build -c Release --logger "trx;LogFileName=resultados.trx" --results-directory ./resultados
+
+      - name: Publicar resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-testes
+          path: resultados/*.trx
+
+  frontend:
+    name: Build do front (React)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run build
