@@ -71,8 +71,7 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 ## Regras de negócio fechadas
 
 - **Receitas:** Receita prevista = receita com status Prevista. Total de receitas do mês = previstas + recebidas. O comprometimento da renda usa o total de receitas do mês.
-
-- **Saldo projetado** = receitas previstas − despesas de consumo (incluindo faturas) − aportes de investimento.
+- **Saldo projetado** = total de receitas do mês (previstas + recebidas) − despesas de consumo − aportes.
 - **Saldo realizado** considera só o que foi recebido, pago ou aportado.
 - **Investimento** é cadastrado uma única vez, como aporte recorrente ligado a um objetivo. Aparece nos compromissos do mês, mas não nos gráficos de consumo. Ao marcar como feito, soma ao valor acumulado do objetivo.
 - **Fatura do cartão:** compra antes do fechamento entra na fatura aberta; compra no dia do fechamento ou depois vai para a próxima. O mês da fatura é o do vencimento. A primeira fatura é calculada automaticamente, com ajuste manual permitido.
