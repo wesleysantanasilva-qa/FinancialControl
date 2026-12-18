@@ -29,6 +29,15 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - Front: `cd frontend && npm run dev` (porta 5173; o proxy do Vite repassa as rotas da API, listadas em `frontend/vite.config.ts`: ao criar uma rota nova na API, inclua-a lá)
 - E2E (exige banco, API e front no ar): `dotnet test tests/FinancialControl.E2E`
 - Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
+- O `SaldoDoMes` e as demais regras de cálculo devem ter testes com valores esperados escritos à mão, nunca recalculados no próprio teste.
+
+## Ao iniciar uma tarefa
+
+1. Confira se o `git status` está limpo. Se não estiver, pare e avise.
+2. Rode `git switch master` e `git pull`.
+3. Suba o banco: `docker compose up -d db`.
+4. Aplique as migrations pendentes no banco local de desenvolvimento: `dotnet ef database update --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`.
+5. Pare o banco (`docker compose stop db`) antes de criar a branch da tarefa.
 
 ## Regras de trabalho
 
@@ -38,6 +47,7 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - **Peça confirmação antes de `git push`, de abrir Pull Request e de qualquer merge.**
 - Rode os testes antes de commitar e só commite se passarem. Se algo falhar, mostre a saída completa.
 - Ao terminar, pare tudo o que você subiu (API, Vite, containers) e diga o resultado dos testes.
+- No Windows, o Vite pode continuar rodando ao parar a tarefa. Confirme a porta 5173 e encerre pelo PID.
 - Antes do commit, confira `git status`: só devem entrar os arquivos da tarefa.
 - Não altere arquivos fora do escopo pedido. Se achar um problema em outro ponto, avise em vez de corrigir.
 - Não mexa nos jobs existentes do CI sem pedido explícito.
@@ -58,6 +68,8 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - A autenticação usa cookie HttpOnly do Identity.
 
 ## Regras de negócio fechadas
+
+- **Receitas:** Receita prevista = receita com status Prevista. Total de receitas do mês = previstas + recebidas. O comprometimento da renda usa o total de receitas do mês.
 
 - **Saldo projetado** = receitas previstas − despesas de consumo (incluindo faturas) − aportes de investimento.
 - **Saldo realizado** considera só o que foi recebido, pago ou aportado.
