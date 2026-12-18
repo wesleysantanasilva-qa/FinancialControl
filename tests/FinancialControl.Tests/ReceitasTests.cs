@@ -194,6 +194,7 @@ public class ReceitasTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
     [Theory]
     [InlineData("0")]
+    [InlineData("0.00")]
     [InlineData("-0.01")]
     [InlineData("-100")]
     public async Task Valor_zero_ou_negativo_e_recusado(string valor)
@@ -377,6 +378,19 @@ public class ReceitasTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal([primeiroDeDezembro.Id, ultimoDeDezembro.Id], dezembro.Select(r => r.Id));
         Assert.Equal([ultimoDeNovembro.Id, primeiroDeDezembro.Id, ultimoDeDezembro.Id, janeiro.Id],
             todas.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task Filtro_de_janeiro_traz_so_a_receita_de_primeiro_de_janeiro()
+    {
+        var client = await NovoUsuarioAsync();
+        await CriarOkAsync(client, Corpo("Dez 31", data: "2026-12-31"));
+        var primeiroDeJaneiro = await CriarOkAsync(client, Corpo("Jan 1", data: "2027-01-01"));
+        await CriarOkAsync(client, Corpo("Fev 1", data: "2027-02-01"));
+
+        var janeiro = await ListarAsync(client, "2027-01");
+
+        Assert.Equal([primeiroDeJaneiro.Id], janeiro.Select(r => r.Id));
     }
 
     [Fact]
