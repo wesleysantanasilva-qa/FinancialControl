@@ -30,6 +30,14 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - E2E (exige banco, API e front no ar): `dotnet test tests/FinancialControl.E2E`
 - Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
 
+## Ao iniciar uma tarefa
+
+1. Confira se o `git status` está limpo. Se não estiver, pare e avise.
+2. Rode `git switch master` e `git pull`.
+3. Suba o banco: `docker compose up -d db`.
+4. Aplique as migrations pendentes no banco local de desenvolvimento: `dotnet ef database update --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`.
+5. Pare o banco (`docker compose stop db`) antes de criar a branch da tarefa.
+
 ## Regras de trabalho
 
 - **Nunca abra, leia nem mostre o arquivo `.env`.** A string de conexão local fica em user-secrets.
@@ -37,7 +45,9 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - Trabalhe sempre numa branch (`feature/...` ou `fix/...`) criada a partir da `master` atualizada. Nunca commite direto na `master`.
 - **Peça confirmação antes de `git push`, de abrir Pull Request e de qualquer merge.**
 - Rode os testes antes de commitar e só commite se passarem. Se algo falhar, mostre a saída completa.
+- Alterações só em documentação (como o CLAUDE.md) não precisam rodar a suíte de testes.
 - Ao terminar, pare tudo o que você subiu (API, Vite, containers) e diga o resultado dos testes.
+- No Windows, o Vite pode continuar rodando ao parar a tarefa. Confirme a porta 5173 e encerre pelo PID.
 - Antes do commit, confira `git status`: só devem entrar os arquivos da tarefa.
 - Não altere arquivos fora do escopo pedido. Se achar um problema em outro ponto, avise em vez de corrigir.
 - Não mexa nos jobs existentes do CI sem pedido explícito.
@@ -49,6 +59,7 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - Testes de API usam Testcontainers (banco descartável) e e-mails únicos por teste.
 - Testes E2E cobrem o fluxo pela interface e cadastram os próprios dados.
 - Nomes de testes descrevem o comportamento, em português, no formato `Situacao_resultado_esperado`.
+- O `SaldoDoMes` e as demais regras de cálculo devem ter testes com valores esperados escritos à mão, nunca recalculados no próprio teste.
 
 ## Convenções
 
@@ -59,14 +70,15 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 
 ## Regras de negócio fechadas
 
-- **Saldo projetado** = receitas previstas − despesas de consumo (incluindo faturas) − aportes de investimento.
+- **Receitas:** Receita prevista = receita com status Prevista. Total de receitas do mês = previstas + recebidas. O comprometimento da renda usa o total de receitas do mês.
+- **Saldo projetado** = total de receitas do mês (previstas + recebidas) − despesas de consumo − aportes.
 - **Saldo realizado** considera só o que foi recebido, pago ou aportado.
 - **Investimento** é cadastrado uma única vez, como aporte recorrente ligado a um objetivo. Aparece nos compromissos do mês, mas não nos gráficos de consumo. Ao marcar como feito, soma ao valor acumulado do objetivo.
 - **Fatura do cartão:** compra antes do fechamento entra na fatura aberta; compra no dia do fechamento ou depois vai para a próxima. O mês da fatura é o do vencimento. A primeira fatura é calculada automaticamente, com ajuste manual permitido.
 - **Parcelas:** a diferença de arredondamento vai para a 1ª parcela (R$ 100 em 3x = 33,34 + 33,33 + 33,33). A soma das parcelas é sempre igual ao total. Ao ajustar uma parcela, a diferença é redistribuída entre as demais em aberto. Parcelas de faturas pagas ficam bloqueadas.
 - **Recorrência:** se o dia não existe no mês, usa o último dia do mês (dia 31 em fevereiro cai em 28 ou 29).
 - **Estorno:** vira crédito na fatura aberta, sem alterar faturas pagas. Parcelas ainda não faturadas são removidas. A compra permanece no histórico como estornada.
-- **Comprometimento da renda:** consumo = (despesas + faturas do mês) ÷ receitas previstas; investimentos = aportes ÷ receitas previstas, mostrado à parte. Sem receita no mês, mostra "sem receita cadastrada".
+- **Comprometimento da renda:** consumo = (despesas + faturas do mês) ÷ total de receitas do mês (previstas + recebidas); investimentos = aportes ÷ total de receitas do mês (previstas + recebidas), mostrado à parte. Sem receita no mês, mostra "sem receita cadastrada".
 - **Pagamento parcial de fatura:** fica para a fase 3.
 
 ## Fases
