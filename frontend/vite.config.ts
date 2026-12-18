@@ -9,6 +9,7 @@ export default defineConfig({
       '/me': 'http://localhost:5000',
       '/categorias': 'http://localhost:5000',
       '/receitas': 'http://localhost:5000',
+      '/despesas': 'http://localhost:5000',
     },
   },
 })

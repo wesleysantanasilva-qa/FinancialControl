@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using FinancialControl.Application.Categorias;
+using FinancialControl.Application.Despesas;
 using FinancialControl.Application.Receitas;
 using FinancialControl.Infrastructure;
 using FinancialControl.Infrastructure.Categorias;
+using FinancialControl.Infrastructure.Despesas;
 using FinancialControl.Infrastructure.Receitas;
 using FinancialControl.Web;
 using Microsoft.AspNetCore.Identity;
@@ -21,6 +23,10 @@ builder.Services.AddScoped<IUsoDeCategoria, UsoDeCategoria>();
 builder.Services.AddScoped<CategoriaService>();
 builder.Services.AddScoped<IReceitaRepositorio, ReceitaRepositorio>();
 builder.Services.AddScoped<ReceitaService>();
+builder.Services.AddScoped<IDespesaRepositorio, DespesaRepositorio>();
+builder.Services.AddScoped<DespesaService>();
+// Relógio próprio das despesas (testes trocam por um fixo sem afetar o Identity).
+builder.Services.AddSingleton(new RelogioDoUsuario(TimeProvider.System));
 builder.Services
     .AddIdentityApiEndpoints<IdentityUser>(o => o.User.RequireUniqueEmail = true)
     .AddEntityFrameworkStores<AppDbContext>();
@@ -37,5 +43,6 @@ app.MapGet("/me", (ClaimsPrincipal user) => new { email = user.Identity!.Name })
    .RequireAuthorization();
 app.MapCategorias();
 app.MapReceitas();
+app.MapDespesas();
 
 app.Run();

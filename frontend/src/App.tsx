@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import Categorias from './Categorias'
 import Receitas from './Receitas'
+import Despesas from './Despesas'
 
 type Modo = 'entrar' | 'cadastrar'
-type Tela = 'categorias' | 'receitas'
+type Tela = 'categorias' | 'receitas' | 'despesas'
 
 const SENHA_FRACA =
   'A senha deve ter ao menos 6 caracteres, com letra maiúscula, letra minúscula, número e símbolo'
@@ -87,9 +88,10 @@ export default function App() {
         <button type="button" onClick={sair}>Sair</button>
         <nav aria-label="Seções">
           <button type="button" aria-pressed={tela === 'categorias'} onClick={() => setTela('categorias')}>Categorias</button>{' '}
-          <button type="button" aria-pressed={tela === 'receitas'} onClick={() => setTela('receitas')}>Receitas</button>
+          <button type="button" aria-pressed={tela === 'receitas'} onClick={() => setTela('receitas')}>Receitas</button>{' '}
+          <button type="button" aria-pressed={tela === 'despesas'} onClick={() => setTela('despesas')}>Despesas</button>
         </nav>
-        {tela === 'categorias' ? <Categorias /> : <Receitas />}
+        {tela === 'categorias' ? <Categorias /> : tela === 'receitas' ? <Receitas /> : <Despesas />}
       </main>
     )
 

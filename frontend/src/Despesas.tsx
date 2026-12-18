@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react'
+
+type Status = 'Pendente' | 'Atrasada' | 'Paga'
+type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
+type Despesa = {
+  id: string
+  descricao: string
+  categoriaId: string
+  valor: number
+  vencimento: string
+  status: Status
+  dataPagamento: string | null
+}
+
+const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+
+/** Fuso do navegador: a API usa para saber o "hoje" do usuário (atrasada x pendente, pagamento padrão). */
+const FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+function hoje() {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function formatarData(iso: string) {
+  const [ano, mes, dia] = iso.split('-')
+  return `${dia}/${mes}/${ano}`
+}
+
+async function mensagemDeErro(resposta: Response) {
+  const problema = await resposta.json().catch(() => undefined)
+  return problema?.detail ?? 'Não foi possível concluir a operação'
+}
+
+function api(url: string, method = 'GET', corpo?: unknown) {
+  const headers: Record<string, string> = { 'X-Fuso-Horario': FUSO }
+  if (corpo !== undefined) headers['Content-Type'] = 'application/json'
+  return fetch(url, { method, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) })
+}
+
+async function buscarDespesas(mes: string): Promise<Despesa[]> {
+  const resposta = await api(mes ? `/despesas?mes=${mes}` : '/despesas')
+  return resposta.ok ? resposta.json() : []
+}
+
+/** Aceita vírgula ou ponto como separador decimal. Vazio vira null; texto não numérico, NaN. */
+function lerValor(texto: string): number | null {
+  const limpo = texto.trim().replace(',', '.')
+  return limpo === '' ? null : Number(limpo)
+}
+
+const FORM_VAZIO = { descricao: '', categoriaId: '', valor: '', vencimento: hoje() }
+
+export default function Despesas() {
+  const [categorias, setCategorias] = useState<Categoria[]>([])
+  const [despesas, setDespesas] = useState<Despesa[]>([])
+  const [mes, setMes] = useState(hoje().slice(0, 7))
+  const [form, setForm] = useState(FORM_VAZIO)
+  const [editando, setEditando] = useState<string | null>(null)
+  const [pagando, setPagando] = useState<{ id: string; data: string } | null>(null)
+  const [erro, setErro] = useState('')
+
+  async function carregar() {
+    setDespesas(await buscarDespesas(mes))
+  }
+
+  useEffect(() => {
+    fetch('/categorias')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((todas: Categoria[]) => setCategorias(todas.filter((c) => c.tipo === 'Despesa')))
+  }, [])
+
+  useEffect(() => {
+    buscarDespesas(mes).then(setDespesas)
+  }, [mes])
+
+  function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
+    setForm((f) => ({ ...f, [campo]: valor }))
+  }
+
+  function limpar() {
+    setForm({ ...FORM_VAZIO, vencimento: hoje() })
+    setEditando(null)
+  }
+
+  async function salvar() {
+    setErro('')
+    const valor = lerValor(form.valor)
+    if (Number.isNaN(valor)) return setErro('Informe um valor numérico.')
+
+    const corpo = {
+      descricao: form.descricao,
+      categoriaId: form.categoriaId || null,
+      valor,
+      vencimento: form.vencimento || null,
+    }
+    const resposta = editando
+      ? await api(`/despesas/${editando}`, 'PUT', corpo)
+      : await api('/despesas', 'POST', corpo)
+    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+    limpar()
+    await carregar()
+  }
+
+  async function excluir(id: string) {
+    setErro('')
+    const resposta = await api(`/despesas/${id}`, 'DELETE')
+    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+    if (editando === id) limpar()
+    if (pagando?.id === id) setPagando(null)
+    await carregar()
+  }
+
+  async function confirmarPagamento() {
+    if (!pagando) return
+    setErro('')
+    const resposta = await api(`/despesas/${pagando.id}/pagamento`, 'POST', { dataPagamento: pagando.data || null })
+    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+    setPagando(null)
+    await carregar()
+  }
+
+  async function desfazerPagamento(id: string) {
+    setErro('')
+    const resposta = await api(`/despesas/${id}/pagamento`, 'DELETE')
+    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+    await carregar()
+  }
+
+  function comecarEdicao(d: Despesa) {
+    setErro('')
+    setEditando(d.id)
+    setForm({
+      descricao: d.descricao,
+      categoriaId: d.categoriaId,
+      valor: String(d.valor).replace('.', ','),
+      vencimento: d.vencimento,
+    })
+  }
+
+  const nomeCategoria = (id: string) => categorias.find((c) => c.id === id)?.nome ?? '—'
+
+  return (
+    <section aria-labelledby="titulo-despesas">
+      <h2 id="titulo-despesas">Despesas</h2>
+
+      <form onSubmit={(e) => { e.preventDefault(); salvar() }} aria-label={editando ? 'Editar despesa' : 'Nova despesa'}>
+        <p><label>Descrição <input value={form.descricao} onChange={(e) => alterar('descricao', e.target.value)} maxLength={200} /></label></p>
+        <p>
+          <label>Categoria{' '}
+            <select value={form.categoriaId} onChange={(e) => alterar('categoriaId', e.target.value)}>
+              <option value="">Selecione…</option>
+              {categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+            </select>
+          </label>
+        </p>
+        <p><label>Valor (R$) <input inputMode="decimal" value={form.valor} onChange={(e) => alterar('valor', e.target.value)} /></label></p>
+        <p><label>Vencimento <input type="date" value={form.vencimento} onChange={(e) => alterar('vencimento', e.target.value)} /></label></p>
+        <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar despesa'}</button>
+        {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
+      </form>
+
+      {erro && <p role="alert">{erro}</p>}
+
+      <p>
+        <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
+        <button type="button" onClick={() => setMes('')}>Ver todas</button>
+      </p>
+
+      {despesas.length === 0 ? (
+        <p>Nenhuma despesa {mes ? 'neste mês' : 'cadastrada'}.</p>
+      ) : (
+        <ul aria-label="Lista de despesas">
+          {despesas.map((d) => (
+            <li key={d.id}>
+              <span>{d.descricao}</span>
+              {' · '}{nomeCategoria(d.categoriaId)}
+              {' · '}{moeda.format(d.valor)}
+              {' · vence '}{formatarData(d.vencimento)}
+              {' · '}<strong>{d.status}</strong>
+              {d.dataPagamento && <>{' em '}{formatarData(d.dataPagamento)}</>}{' '}
+              <button type="button" aria-label={`Editar ${d.descricao}`} onClick={() => comecarEdicao(d)}>Editar</button>{' '}
+              <button type="button" aria-label={`Excluir ${d.descricao}`} onClick={() => excluir(d.id)}>Excluir</button>{' '}
+              {d.status === 'Paga' ? (
+                <button type="button" aria-label={`Desfazer pagamento de ${d.descricao}`} onClick={() => desfazerPagamento(d.id)}>
+                  Desfazer pagamento
+                </button>
+              ) : pagando?.id === d.id ? (
+                <span role="group" aria-label={`Pagamento de ${d.descricao}`}>
+                  <label>Data do pagamento <input type="date" value={pagando.data} max={hoje()} onChange={(e) => setPagando({ id: d.id, data: e.target.value })} /></label>{' '}
+                  <button type="button" onClick={confirmarPagamento}>Confirmar pagamento</button>{' '}
+                  <button type="button" onClick={() => setPagando(null)}>Cancelar pagamento</button>
+                </span>
+              ) : (
+                <button type="button" aria-label={`Marcar ${d.descricao} como paga`} onClick={() => { setErro(''); setPagando({ id: d.id, data: hoje() }) }}>
+                  Marcar como paga
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}

@@ -1,4 +1,5 @@
 using FinancialControl.Domain.Categorias;
+using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -11,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 {
     public DbSet<Categoria> Categorias => Set<Categoria>();
     public DbSet<Receita> Receitas => Set<Receita>();
+    public DbSet<Despesa> Despesas => Set<Despesa>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -44,6 +46,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // A regra "categoria em uso não pode ser excluída" fica no serviço; a FK só garante a integridade.
             b.HasOne<Categoria>().WithMany().HasForeignKey(r => r.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             b.HasIndex(r => new { r.UsuarioId, r.Data });
+        });
+
+        builder.Entity<Despesa>(b =>
+        {
+            b.ToTable("Despesas");
+            b.HasKey(d => d.Id);
+            b.Property(d => d.Id).ValueGeneratedNever();
+            b.Property(d => d.UsuarioId).IsRequired();
+            b.Property(d => d.Descricao).HasMaxLength(Despesa.TamanhoMaximoDescricao).IsRequired();
+            b.Property(d => d.Valor).HasPrecision(14, 2);
+            b.Property(d => d.Status).IsRequired();
+            // "Atrasada" não é gravada: é calculada na leitura com a data local do usuário.
+            b.HasOne<IdentityUser>().WithMany().HasForeignKey(d => d.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            // A regra "categoria em uso não pode ser excluída" fica no serviço; a FK só garante a integridade.
+            b.HasOne<Categoria>().WithMany().HasForeignKey(d => d.CategoriaId).OnDelete(DeleteBehavior.NoAction);
+            b.HasIndex(d => new { d.UsuarioId, d.Vencimento });
         });
     }
 }

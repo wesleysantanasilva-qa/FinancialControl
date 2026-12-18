@@ -27,12 +27,10 @@ public class CategoriaRepositorio(AppDbContext db) : ICategoriaRepositorio
     public Task SalvarAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
 }
 
-/// <summary>
-/// Uma categoria está em uso quando há lançamentos ligados a ela (por enquanto, só receitas).
-/// Quando as despesas chegarem, esta consulta passa a verificá-las também.
-/// </summary>
+/// <summary>Uma categoria está em uso quando há lançamentos ligados a ela: receitas ou despesas.</summary>
 public class UsoDeCategoria(AppDbContext db) : IUsoDeCategoria
 {
-    public Task<bool> EmUsoAsync(Guid categoriaId, CancellationToken ct = default) =>
-        db.Receitas.AnyAsync(r => r.CategoriaId == categoriaId, ct);
+    public async Task<bool> EmUsoAsync(Guid categoriaId, CancellationToken ct = default) =>
+        await db.Receitas.AnyAsync(r => r.CategoriaId == categoriaId, ct)
+        || await db.Despesas.AnyAsync(d => d.CategoriaId == categoriaId, ct);
 }
