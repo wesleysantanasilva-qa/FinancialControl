@@ -1,0 +1,110 @@
+using FinancialControl.Domain.Receitas;
+
+namespace FinancialControl.Domain.Despesas;
+
+/// <summary>Status gravado no banco.</summary>
+public enum StatusDespesa
+{
+    Pendente = 1,
+    Paga = 2,
+}
+
+/// <summary>Como a despesa aparece para o usuário. "Atrasada" é calculada na leitura e nunca gravada.</summary>
+public enum SituacaoDespesa
+{
+    Pendente = 1,
+    Atrasada = 2,
+    Paga = 3,
+}
+
+public class Despesa
+{
+    public const int TamanhoMaximoDescricao = 200;
+
+    /// <summary>O mesmo limite das receitas (numeric(14,2)).</summary>
+    public const decimal ValorMaximo = Receita.ValorMaximo;
+
+    private Despesa() { } // EF Core
+
+    public Guid Id { get; private set; }
+
+    public string UsuarioId { get; private set; } = "";
+
+    public string Descricao { get; private set; } = "";
+
+    public Guid CategoriaId { get; private set; }
+
+    public decimal Valor { get; private set; }
+
+    public DateOnly Vencimento { get; private set; }
+
+    public StatusDespesa Status { get; private set; }
+
+    /// <summary>Preenchida só quando a despesa está paga.</summary>
+    public DateOnly? DataPagamento { get; private set; }
+
+    /// <summary>Cria a despesa, sempre como pendente.</summary>
+    public static Despesa Criar(string usuarioId, string descricao, Guid categoriaId, decimal valor, DateOnly vencimento)
+    {
+        if (string.IsNullOrWhiteSpace(usuarioId))
+            throw new ArgumentException("Usuário obrigatório.", nameof(usuarioId));
+        var despesa = new Despesa { Id = Guid.NewGuid(), UsuarioId = usuarioId, Status = StatusDespesa.Pendente };
+        despesa.Alterar(descricao, categoriaId, valor, vencimento);
+        return despesa;
+    }
+
+    /// <summary>Altera os dados da despesa. O status e a data do pagamento não mudam.</summary>
+    public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly vencimento)
+    {
+        if (!DescricaoValida(descricao))
+            throw new ArgumentException("A descrição da despesa é obrigatória.", nameof(descricao));
+        if (descricao.Trim().Length > TamanhoMaximoDescricao)
+            throw new ArgumentException("A descrição da despesa é longa demais.", nameof(descricao));
+        if (categoriaId == Guid.Empty) throw new ArgumentException("A categoria é obrigatória.", nameof(categoriaId));
+        if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
+
+        Descricao = descricao.Trim();
+        CategoriaId = categoriaId;
+        Valor = valor;
+        Vencimento = vencimento;
+    }
+
+    /// <summary>
+    /// Marca como paga na data informada. Pagar de novo só troca a data.
+    /// A data do pagamento não pode ser posterior a <paramref name="hoje"/>.
+    /// </summary>
+    public void MarcarComoPaga(DateOnly dataPagamento, DateOnly hoje)
+    {
+        if (!DataPagamentoValida(dataPagamento, hoje))
+            throw new ArgumentException("A data do pagamento não pode ser futura.", nameof(dataPagamento));
+        Status = StatusDespesa.Paga;
+        DataPagamento = dataPagamento;
+    }
+
+    /// <summary>Volta a despesa para pendente e apaga a data do pagamento.</summary>
+    public void DesfazerPagamento()
+    {
+        Status = StatusDespesa.Pendente;
+        DataPagamento = null;
+    }
+
+    /// <summary>
+    /// Situação vista em <paramref name="hoje"/> (data local do usuário): pendente com vencimento
+    /// anterior a hoje fica atrasada; vencendo hoje continua pendente.
+    /// </summary>
+    public SituacaoDespesa SituacaoEm(DateOnly hoje) => Status switch
+    {
+        StatusDespesa.Paga => SituacaoDespesa.Paga,
+        _ when Vencimento < hoje => SituacaoDespesa.Atrasada,
+        _ => SituacaoDespesa.Pendente,
+    };
+
+    public bool PertenceA(string usuarioId) => UsuarioId == usuarioId;
+
+    public static bool DescricaoValida(string? descricao) => !string.IsNullOrWhiteSpace(descricao);
+
+    /// <summary>Mesmas regras de valor das receitas: positivo, até 2 casas e até o máximo.</summary>
+    public static ErroValor? ValidarValor(decimal valor) => Receita.ValidarValor(valor);
+
+    public static bool DataPagamentoValida(DateOnly dataPagamento, DateOnly hoje) => dataPagamento <= hoje;
+}
