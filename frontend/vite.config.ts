@@ -8,6 +8,7 @@ export default defineConfig({
       '/auth': 'http://localhost:5000',
       '/me': 'http://localhost:5000',
       '/categorias': 'http://localhost:5000',
+      '/receitas': 'http://localhost:5000',
     },
   },
 })

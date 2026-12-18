@@ -28,10 +28,11 @@ public class CategoriaRepositorio(AppDbContext db) : ICategoriaRepositorio
 }
 
 /// <summary>
-/// Ainda não existem lançamentos, então nenhuma categoria está em uso.
-/// Quando os lançamentos chegarem, esta consulta passa a verificá-los.
+/// Uma categoria está em uso quando há lançamentos ligados a ela (por enquanto, só receitas).
+/// Quando as despesas chegarem, esta consulta passa a verificá-las também.
 /// </summary>
-public class UsoDeCategoria : IUsoDeCategoria
+public class UsoDeCategoria(AppDbContext db) : IUsoDeCategoria
 {
-    public Task<bool> EmUsoAsync(Guid categoriaId, CancellationToken ct = default) => Task.FromResult(false);
+    public Task<bool> EmUsoAsync(Guid categoriaId, CancellationToken ct = default) =>
+        db.Receitas.AnyAsync(r => r.CategoriaId == categoriaId, ct);
 }
