@@ -15,7 +15,7 @@ public class CategoriasTests : PageTest
     private static ILocator Item(ILocator lista, string nome) =>
         lista.GetByRole(AriaRole.Listitem).Filter(new() { Has = lista.Page.GetByText(nome, new() { Exact = true }) });
 
-    /// <summary>Cadastra um usuário novo, entra e espera as categorias padrão aparecerem.</summary>
+    /// <summary>Cadastra um usuário novo, entra, abre Categorias e espera as categorias padrão aparecerem.</summary>
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
@@ -28,7 +28,20 @@ public class CategoriasTests : PageTest
         await Page.GetByLabel("E-mail").FillAsync(email);
         await Page.GetByLabel("Senha").FillAsync(Senha);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Entrar", Exact = true }).ClickAsync();
+        await AbrirCategoriasAsync();
+    }
+
+    /// <summary>A tela inicial é o saldo do mês (US05): abre Categorias e espera as padrão aparecerem.</summary>
+    private async Task AbrirCategoriasAsync()
+    {
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Categorias", Exact = true }).ClickAsync();
         await Expect(Item(Despesas, "Alimentação")).ToBeVisibleAsync();
+    }
+
+    private async Task RecarregarAsync()
+    {
+        await Page.ReloadAsync();
+        await AbrirCategoriasAsync();
     }
 
     private async Task AdicionarAsync(string nome, string tipo)
@@ -57,7 +70,7 @@ public class CategoriasTests : PageTest
         await Expect(Page.GetByLabel("Nova categoria")).ToHaveValueAsync("");
         await Expect(Alerta).ToHaveCountAsync(0);
 
-        await Page.ReloadAsync();
+        await RecarregarAsync();
         await Expect(Item(Despesas, "Pets")).ToBeVisibleAsync();
     }
 
@@ -74,7 +87,7 @@ public class CategoriasTests : PageTest
         await Expect(Item(Receitas, "Freelances")).ToBeVisibleAsync();
         await Expect(Item(Receitas, "Freelas")).ToHaveCountAsync(0);
 
-        await Page.ReloadAsync();
+        await RecarregarAsync();
         await Expect(Item(Receitas, "Freelances")).ToBeVisibleAsync();
     }
 
@@ -87,7 +100,7 @@ public class CategoriasTests : PageTest
         await Page.GetByRole(AriaRole.Button, new() { Name = "Excluir Academia" }).ClickAsync();
 
         await Expect(Item(Despesas, "Academia")).ToHaveCountAsync(0);
-        await Page.ReloadAsync();
+        await RecarregarAsync();
         await Expect(Item(Despesas, "Alimentação")).ToBeVisibleAsync();
         await Expect(Item(Despesas, "Academia")).ToHaveCountAsync(0);
     }

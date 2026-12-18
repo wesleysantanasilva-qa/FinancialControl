@@ -109,3 +109,14 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+/* Saldo negativo em destaque (US05). */
+.valor-negativo {
+  color: #c62828;
+}
+
+@media (prefers-color-scheme: dark) {
+  .valor-negativo {
+    color: #ff6b6b;
+  }
+}

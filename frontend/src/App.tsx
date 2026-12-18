@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import Categorias from './Categorias'
 import Receitas from './Receitas'
 import Despesas from './Despesas'
+import Saldo from './Saldo'
 
 type Modo = 'entrar' | 'cadastrar'
-type Tela = 'categorias' | 'receitas' | 'despesas'
+type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas'
 
 const SENHA_FRACA =
   'A senha deve ter ao menos 6 caracteres, com letra maiúscula, letra minúscula, número e símbolo'
@@ -30,7 +31,7 @@ export default function App() {
   const [usuario, setUsuario] = useState('')
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
-  const [tela, setTela] = useState<Tela>('categorias')
+  const [tela, setTela] = useState<Tela>('inicio')
 
   useEffect(() => {
     buscarUsuario().then(setUsuario).finally(() => setCarregando(false))
@@ -71,7 +72,7 @@ export default function App() {
     setUsuario('')
     setSenha('')
     setModo('entrar')
-    setTela('categorias')
+    setTela('inicio')
   }
 
   function trocarModo(novo: Modo) {
@@ -87,11 +88,15 @@ export default function App() {
         <h1>Olá, {usuario}</h1>
         <button type="button" onClick={sair}>Sair</button>
         <nav aria-label="Seções">
+          <button type="button" aria-pressed={tela === 'inicio'} onClick={() => setTela('inicio')}>Início</button>{' '}
           <button type="button" aria-pressed={tela === 'categorias'} onClick={() => setTela('categorias')}>Categorias</button>{' '}
           <button type="button" aria-pressed={tela === 'receitas'} onClick={() => setTela('receitas')}>Receitas</button>{' '}
           <button type="button" aria-pressed={tela === 'despesas'} onClick={() => setTela('despesas')}>Despesas</button>
         </nav>
-        {tela === 'categorias' ? <Categorias /> : tela === 'receitas' ? <Receitas /> : <Despesas />}
+        {tela === 'inicio' ? <Saldo />
+          : tela === 'categorias' ? <Categorias />
+          : tela === 'receitas' ? <Receitas />
+          : <Despesas />}
       </main>
     )
 
