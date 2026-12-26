@@ -21,6 +21,9 @@ public readonly record struct MesDeReferencia
 
     public bool Contem(DateOnly data) => data.Year == Ano && data.Month == Mes;
 
+    /// <summary>O mês somado de <paramref name="quantidade"/> meses (negativo volta), virando o ano quando preciso.</summary>
+    public MesDeReferencia SomarMeses(int quantidade) => De(PrimeiroDia.AddMonths(quantidade));
+
     /// <summary>
     /// Lê o formato AAAA-MM: exatamente 4 dígitos, hífen e 2 dígitos, com mês de 01 a 12.
     /// Espaços nas pontas são ignorados; qualquer outra variação é recusada.

@@ -1,5 +1,6 @@
 using FinancialControl.Domain.Cartoes;
 using FinancialControl.Domain.Categorias;
+using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
 using FinancialControl.Domain.Saldos;
@@ -18,6 +19,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Receita> Receitas => Set<Receita>();
     public DbSet<Despesa> Despesas => Set<Despesa>();
     public DbSet<Cartao> Cartoes => Set<Cartao>();
+    public DbSet<Compra> Compras => Set<Compra>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -97,6 +99,29 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.HasOne<IdentityUser>().WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             // Nome único por usuário, entre ativos e inativos; o serviço devolve 409 antes de chegar aqui.
             b.HasIndex(c => new { c.UsuarioId, c.NomeNormalizado }).IsUnique();
+        });
+
+        builder.Entity<Compra>(b =>
+        {
+            b.ToTable("Compras");
+            b.HasKey(c => c.Id);
+            b.Property(c => c.Id).ValueGeneratedNever();
+            b.Property(c => c.UsuarioId).IsRequired();
+            b.Property(c => c.Descricao).HasMaxLength(Compra.TamanhoMaximoDescricao).IsRequired();
+            b.Property(c => c.Valor).HasPrecision(14, 2);
+            b.Property(c => c.DataCompra).IsRequired();
+            b.Property(c => c.VencimentoFatura).IsRequired();
+            // Gravado como texto AAAA-MM; nulo quando o vencimento é calculado automaticamente.
+            b.Property(c => c.MesFaturaAjustado)
+                .HasConversion(new ValueConverter<MesDeReferencia, string>(m => m.ToString(), s => MesDeReferencia.Ler(s)))
+                .HasMaxLength(7)
+                .IsRequired(false);
+            b.Ignore(c => c.MesFatura);
+            b.HasOne<IdentityUser>().WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            // "Categoria/cartão com compras não podem ser excluídos" fica no serviço; as FKs só garantem a integridade.
+            b.HasOne<Categoria>().WithMany().HasForeignKey(c => c.CategoriaId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<Cartao>().WithMany().HasForeignKey(c => c.CartaoId).OnDelete(DeleteBehavior.NoAction);
+            b.HasIndex(c => new { c.UsuarioId, c.VencimentoFatura });
         });
     }
 }

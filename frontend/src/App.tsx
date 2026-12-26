@@ -3,10 +3,11 @@ import Categorias from './Categorias'
 import Receitas from './Receitas'
 import Despesas from './Despesas'
 import Cartoes from './Cartoes'
+import Compras from './Compras'
 import Saldo from './Saldo'
 import Usuarios from './Usuarios'
 
-type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas' | 'cartoes' | 'usuarios'
+type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas' | 'cartoes' | 'compras' | 'usuarios'
 type Usuario = { email: string; papel: 'Admin' | 'Usuario' | null }
 
 async function buscarUsuario(): Promise<Usuario | null> {
@@ -57,7 +58,8 @@ export default function App() {
           <button type="button" aria-pressed={tela === 'categorias'} onClick={() => setTela('categorias')}>Categorias</button>{' '}
           <button type="button" aria-pressed={tela === 'receitas'} onClick={() => setTela('receitas')}>Receitas</button>{' '}
           <button type="button" aria-pressed={tela === 'despesas'} onClick={() => setTela('despesas')}>Despesas</button>{' '}
-          <button type="button" aria-pressed={tela === 'cartoes'} onClick={() => setTela('cartoes')}>Cartões</button>
+          <button type="button" aria-pressed={tela === 'cartoes'} onClick={() => setTela('cartoes')}>Cartões</button>{' '}
+          <button type="button" aria-pressed={tela === 'compras'} onClick={() => setTela('compras')}>Compras no cartão</button>
           {admin && <>{' '}<button type="button" aria-pressed={tela === 'usuarios'} onClick={() => setTela('usuarios')}>Usuários</button></>}
         </nav>
         {tela === 'inicio' ? <Saldo />
@@ -65,6 +67,7 @@ export default function App() {
           : tela === 'receitas' ? <Receitas />
           : tela === 'despesas' ? <Despesas />
           : tela === 'cartoes' ? <Cartoes />
+          : tela === 'compras' ? <Compras />
           : admin ? <Usuarios emailLogado={usuario.email} />
           : <Saldo />}
       </main>

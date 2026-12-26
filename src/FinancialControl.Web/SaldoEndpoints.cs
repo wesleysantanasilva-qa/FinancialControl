@@ -14,11 +14,12 @@ public record SaldoDto(
     decimal DespesasAtrasadas,
     decimal DespesasPagas,
     decimal TotalDespesas,
+    decimal FaturasCartao,
     decimal SaldoProjetado,
     decimal SaldoRealizado)
 {
     public static SaldoDto De(SaldoDoMes s) => new(s.Mes.ToString(), s.ReceitasPrevistas, s.ReceitasRecebidas,
-        s.TotalReceitas, s.DespesasPendentes, s.DespesasAtrasadas, s.DespesasPagas, s.TotalDespesas,
+        s.TotalReceitas, s.DespesasPendentes, s.DespesasAtrasadas, s.DespesasPagas, s.TotalDespesas, s.FaturasCartao,
         s.SaldoProjetado, s.SaldoRealizado);
 }
 

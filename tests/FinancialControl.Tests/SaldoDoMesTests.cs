@@ -1,3 +1,5 @@
+using FinancialControl.Domain.Cartoes;
+using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
 using FinancialControl.Domain.Saldos;
@@ -41,7 +43,7 @@ public class SaldoDoMesTests
 
     private static SaldoDoMes Calcular(MesDeReferencia mes, IEnumerable<Receita>? receitas = null,
         IEnumerable<Despesa>? despesas = null) =>
-        SaldoDoMes.Calcular(Usuario, mes, receitas ?? [], despesas ?? [], Hoje);
+        SaldoDoMes.Calcular(Usuario, mes, receitas ?? [], despesas ?? [], [], Hoje);
 
     // ---- Cenário de referência ----
 
@@ -348,5 +350,66 @@ public class SaldoDoMesTests
         ]);
 
         Assert.Equal(1200.00m, saldo.TotalReceitas);
+    }
+
+    // ---- Faturas de cartão (US07) ----
+
+    private static readonly Cartao Cartao10e17 = Cartao.Criar(Usuario, "Cartão", 10, 17);
+
+    private static Compra CompraNoCartao(decimal valor, string data, string usuario = Usuario, Cartao? cartao = null) =>
+        Compra.Criar(usuario, "Compra", Categoria, valor, DateOnly.Parse(data),
+            cartao ?? (usuario == Usuario ? Cartao10e17 : Cartao.Criar(usuario, "Cartão", 10, 17)), Hoje);
+
+    private static SaldoDoMes CalcularComCompras(MesDeReferencia mes, IEnumerable<Receita> receitas,
+        IEnumerable<Despesa> despesas, IEnumerable<Compra> compras) =>
+        SaldoDoMes.Calcular(Usuario, mes, receitas, despesas, compras, Hoje);
+
+    [Fact]
+    public void Cenario_de_referencia_com_compra_de_250_no_cartao_da_projetado_2449_25_e_realizado_1799_50()
+    {
+        var saldo = CalcularComCompras(Dezembro,
+            [Recebida(3000.00m), Prevista(2000.00m)],
+            [Paga(1200.50m), Pendente(800.25m), Atrasada(300.00m)],
+            [CompraNoCartao(250.00m, "2026-12-09")]); // cartão (10, 17): fatura vence 17/12/2026
+
+        Assert.Equal(250.00m, saldo.FaturasCartao);
+        Assert.Equal(2300.75m, saldo.TotalDespesas);      // a compra não é despesa avulsa
+        Assert.Equal(2449.25m, saldo.SaldoProjetado);     // 5000,00 − 2300,75 − 250,00
+        Assert.Equal(1799.50m, saldo.SaldoRealizado);     // 3000,00 − 1200,50: fatura ainda não é paga
+    }
+
+    [Fact]
+    public void Compra_entra_no_mes_do_vencimento_da_fatura_e_nao_no_mes_da_compra()
+    {
+        // 10/12/2026 é o dia do fechamento: vai para a fatura que vence em 17/01/2027.
+        var compras = new[] { CompraNoCartao(80.00m, "2026-12-10") };
+
+        var dezembro = CalcularComCompras(Dezembro, [], [], compras);
+        var janeiro = CalcularComCompras(Janeiro, [], [], compras);
+
+        Assert.Equal(0m, dezembro.FaturasCartao);
+        Assert.Equal(0m, dezembro.SaldoProjetado);
+        Assert.Equal(80.00m, janeiro.FaturasCartao);
+        Assert.Equal(-80.00m, janeiro.SaldoProjetado);
+        Assert.Equal(0m, janeiro.SaldoRealizado);
+    }
+
+    [Fact]
+    public void Compras_da_mesma_fatura_somam_os_centavos_sem_erro()
+    {
+        var saldo = CalcularComCompras(Dezembro, [Recebida(1.00m)], [],
+            [CompraNoCartao(0.10m, "2026-12-01"), CompraNoCartao(0.20m, "2026-12-09")]);
+
+        Assert.Equal(0.30m, saldo.FaturasCartao);
+        Assert.Equal(0.70m, saldo.SaldoProjetado);        // 1,00 − 0,30
+    }
+
+    [Fact]
+    public void Compras_de_outro_usuario_nao_entram_nas_faturas()
+    {
+        var saldo = CalcularComCompras(Dezembro, [], [], [CompraNoCartao(500.00m, "2026-12-09", usuario: Outro)]);
+
+        Assert.Equal(0m, saldo.FaturasCartao);
+        Assert.Equal(0m, saldo.SaldoProjetado);
     }
 }

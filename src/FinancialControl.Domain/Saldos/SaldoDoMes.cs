@@ -1,3 +1,4 @@
+using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
 
@@ -5,31 +6,37 @@ namespace FinancialControl.Domain.Saldos;
 
 /// <summary>
 /// Saldo de um mês e os totais que o compõem.
-/// Receitas entram pelo mês de referência, que por padrão é o mês da data; despesas, pelo mês do vencimento.
+/// Receitas entram pelo mês de referência, que por padrão é o mês da data; despesas, pelo mês do vencimento;
+/// compras no cartão, pelo mês do vencimento da fatura.
 /// </summary>
 /// <param name="ReceitasPrevistas">Receitas do mês ainda não recebidas (status Prevista).</param>
 /// <param name="ReceitasRecebidas">Receitas do mês já recebidas.</param>
 /// <param name="DespesasPendentes">Despesas do mês não pagas que ainda não venceram (ou vencem hoje).</param>
 /// <param name="DespesasAtrasadas">Despesas do mês não pagas com vencimento anterior a hoje.</param>
 /// <param name="DespesasPagas">Despesas do mês já pagas.</param>
+/// <param name="FaturasCartao">Total das compras no cartão cujas faturas vencem no mês.</param>
 public sealed record SaldoDoMes(
     MesDeReferencia Mes,
     decimal ReceitasPrevistas,
     decimal ReceitasRecebidas,
     decimal DespesasPendentes,
     decimal DespesasAtrasadas,
-    decimal DespesasPagas)
+    decimal DespesasPagas,
+    decimal FaturasCartao = 0m)
 {
     /// <summary>Todas as receitas do mês, qualquer status.</summary>
     public decimal TotalReceitas => Arredondar(ReceitasPrevistas + ReceitasRecebidas);
 
-    /// <summary>Todas as despesas do mês, qualquer situação (inclusive atrasadas).</summary>
+    /// <summary>Todas as despesas avulsas do mês, qualquer situação (inclusive atrasadas). Não inclui faturas.</summary>
     public decimal TotalDespesas => Arredondar(DespesasPendentes + DespesasAtrasadas + DespesasPagas);
 
-    /// <summary>Todas as receitas do mês − todas as despesas do mês. Pode ser negativo.</summary>
-    public decimal SaldoProjetado => Arredondar(TotalReceitas - TotalDespesas);
+    /// <summary>Todas as receitas do mês − todas as despesas do mês − faturas de cartão do mês. Pode ser negativo.</summary>
+    public decimal SaldoProjetado => Arredondar(TotalReceitas - TotalDespesas - FaturasCartao);
 
-    /// <summary>Receitas recebidas − despesas pagas. Pode ser negativo.</summary>
+    /// <summary>
+    /// Receitas recebidas − despesas pagas. Pode ser negativo.
+    /// Faturas de cartão ainda não entram: não há pagamento de fatura.
+    /// </summary>
     public decimal SaldoRealizado => Arredondar(ReceitasRecebidas - DespesasPagas);
 
     /// <summary>
@@ -38,9 +45,9 @@ public sealed record SaldoDoMes(
     /// <paramref name="hoje"/> (data local do usuário) separa despesas pendentes de atrasadas.
     /// </summary>
     public static SaldoDoMes Calcular(string usuarioId, MesDeReferencia mes, IEnumerable<Receita> receitas,
-        IEnumerable<Despesa> despesas, DateOnly hoje)
+        IEnumerable<Despesa> despesas, IEnumerable<Compra> compras, DateOnly hoje)
     {
-        decimal previstas = 0m, recebidas = 0m, pendentes = 0m, atrasadas = 0m, pagas = 0m;
+        decimal previstas = 0m, recebidas = 0m, pendentes = 0m, atrasadas = 0m, pagas = 0m, faturas = 0m;
 
         foreach (var r in receitas)
         {
@@ -60,8 +67,14 @@ public sealed record SaldoDoMes(
             }
         }
 
+        foreach (var c in compras)
+        {
+            if (!c.PertenceA(usuarioId) || c.MesFatura != mes) continue;
+            faturas += c.Valor;
+        }
+
         return new SaldoDoMes(mes, Arredondar(previstas), Arredondar(recebidas), Arredondar(pendentes),
-            Arredondar(atrasadas), Arredondar(pagas));
+            Arredondar(atrasadas), Arredondar(pagas), Arredondar(faturas));
     }
 
     private static decimal Arredondar(decimal valor) => decimal.Round(valor, 2, MidpointRounding.AwayFromZero);

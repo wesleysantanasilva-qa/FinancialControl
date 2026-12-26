@@ -29,11 +29,9 @@ public class CartaoRepositorio(AppDbContext db) : ICartaoRepositorio
     public Task SalvarAsync(CancellationToken ct = default) => db.SaveChangesAsync(ct);
 }
 
-/// <summary>
-/// Ainda não há compras no sistema, então nenhum cartão tem compras.
-/// Quando as compras entrarem, esta consulta passa a olhar a tabela delas.
-/// </summary>
-public class UsoDeCartao : IUsoDeCartao
+/// <summary>Um cartão tem compras quando alguma compra (de qualquer fatura) está ligada a ele.</summary>
+public class UsoDeCartao(AppDbContext db) : IUsoDeCartao
 {
-    public Task<bool> TemComprasAsync(Guid cartaoId, CancellationToken ct = default) => Task.FromResult(false);
+    public Task<bool> TemComprasAsync(Guid cartaoId, CancellationToken ct = default) =>
+        db.Compras.AnyAsync(c => c.CartaoId == cartaoId, ct);
 }
