@@ -7,14 +7,17 @@ namespace FinancialControl.Domain.Saldos;
 /// <summary>
 /// Saldo de um mês e os totais que o compõem.
 /// Receitas entram pelo mês de referência, que por padrão é o mês da data; despesas, pelo mês do vencimento;
-/// compras no cartão, pelo mês do vencimento da fatura.
+/// compras no cartão, parcela a parcela, pelo mês do vencimento de cada uma.
 /// </summary>
 /// <param name="ReceitasPrevistas">Receitas do mês ainda não recebidas (status Prevista).</param>
 /// <param name="ReceitasRecebidas">Receitas do mês já recebidas.</param>
 /// <param name="DespesasPendentes">Despesas do mês não pagas que ainda não venceram (ou vencem hoje).</param>
 /// <param name="DespesasAtrasadas">Despesas do mês não pagas com vencimento anterior a hoje.</param>
 /// <param name="DespesasPagas">Despesas do mês já pagas.</param>
-/// <param name="FaturasCartao">Total das compras no cartão cujas faturas vencem no mês.</param>
+/// <param name="FaturasCartao">
+/// Total das parcelas de compras no cartão que vencem no mês. Compra à vista tem uma parcela com o valor inteiro;
+/// o total de uma compra parcelada nunca é somado, só as parcelas do mês.
+/// </param>
 public sealed record SaldoDoMes(
     MesDeReferencia Mes,
     decimal ReceitasPrevistas,
@@ -69,8 +72,9 @@ public sealed record SaldoDoMes(
 
         foreach (var c in compras)
         {
-            if (!c.PertenceA(usuarioId) || c.MesFatura != mes) continue;
-            faturas += c.Valor;
+            if (!c.PertenceA(usuarioId)) continue;
+            foreach (var p in c.Parcelas)
+                if (mes.Contem(p.Vencimento)) faturas += p.Valor;
         }
 
         return new SaldoDoMes(mes, Arredondar(previstas), Arredondar(recebidas), Arredondar(pendentes),

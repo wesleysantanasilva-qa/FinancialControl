@@ -110,18 +110,41 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.Property(c => c.Descricao).HasMaxLength(Compra.TamanhoMaximoDescricao).IsRequired();
             b.Property(c => c.Valor).HasPrecision(14, 2);
             b.Property(c => c.DataCompra).IsRequired();
-            b.Property(c => c.VencimentoFatura).IsRequired();
-            // Gravado como texto AAAA-MM; nulo quando o vencimento é calculado automaticamente.
+            // Gravado como texto AAAA-MM; nulo quando o vencimento da 1ª parcela é calculado automaticamente.
             b.Property(c => c.MesFaturaAjustado)
                 .HasConversion(new ValueConverter<MesDeReferencia, string>(m => m.ToString(), s => MesDeReferencia.Ler(s)))
                 .HasMaxLength(7)
                 .IsRequired(false);
             b.Ignore(c => c.MesFatura);
+            b.Ignore(c => c.VencimentoFatura);
+            b.Ignore(c => c.QuantidadeParcelas);
+            b.Ignore(c => c.TemParcelaTravada);
             b.HasOne<IdentityUser>().WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             // "Categoria/cartão com compras não podem ser excluídos" fica no serviço; as FKs só garantem a integridade.
             b.HasOne<Categoria>().WithMany().HasForeignKey(c => c.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             b.HasOne<Cartao>().WithMany().HasForeignKey(c => c.CartaoId).OnDelete(DeleteBehavior.NoAction);
-            b.HasIndex(c => new { c.UsuarioId, c.VencimentoFatura });
+            // Excluir a compra apaga as parcelas; tirar uma parcela da lista (regerar) também a apaga.
+            b.HasMany(c => c.Parcelas).WithOne().HasForeignKey(p => p.CompraId).OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(c => c.Parcelas).HasField("_parcelas").UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.HasIndex(c => c.UsuarioId);
+        });
+
+        builder.Entity<Parcela>(b =>
+        {
+            b.ToTable("Parcelas", t =>
+            {
+                t.HasCheckConstraint("CK_Parcelas_Numero", $"\"Numero\" BETWEEN {Parcelamento.MinimoParcelas} AND {Parcelamento.MaximoParcelas}");
+                t.HasCheckConstraint("CK_Parcelas_Valor", "\"Valor\" >= 0.01");
+            });
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Id).ValueGeneratedNever();
+            b.Property(p => p.Numero).IsRequired();
+            b.Property(p => p.Valor).HasPrecision(14, 2);
+            b.Property(p => p.Vencimento).IsRequired();
+            b.Property(p => p.Travada).IsRequired();
+            b.Ignore(p => p.MesFatura);
+            b.HasIndex(p => new { p.CompraId, p.Numero }).IsUnique();
+            b.HasIndex(p => p.Vencimento);
         });
     }
 }

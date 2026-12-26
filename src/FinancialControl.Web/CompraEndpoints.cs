@@ -5,25 +5,47 @@ using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Web;
 
-/// <param name="VencimentoFatura">Data de vencimento da fatura em que a compra entra.</param>
-/// <param name="MesFatura">Mês da fatura (AAAA-MM do vencimento).</param>
-/// <param name="MesFaturaAjustado">Ajuste manual do mês da fatura (AAAA-MM) ou nulo, se o cálculo é automático.</param>
+/// <param name="Vencimento">Data de vencimento da fatura em que a parcela entra.</param>
+/// <param name="MesFatura">Mês da fatura da parcela (AAAA-MM do vencimento).</param>
+/// <param name="Travada">Parcela de fatura paga: não aceita ajuste.</param>
+/// <param name="PodeAjustar">
+/// Se aceita ajuste manual: não travada e com parcela posterior não travada. A última e a da compra à vista, não.
+/// </param>
+public record ParcelaDto(int Numero, decimal Valor, DateOnly Vencimento, string MesFatura, bool Travada, bool PodeAjustar)
+{
+    public static ParcelaDto De(Compra c, Parcela p) =>
+        new(p.Numero, p.Valor, p.Vencimento, p.MesFatura.ToString(), p.Travada, c.PodeAjustarParcela(p.Numero));
+}
+
+/// <param name="Valor">Valor total da compra (a soma das parcelas).</param>
+/// <param name="VencimentoFatura">Vencimento da 1ª parcela.</param>
+/// <param name="MesFatura">Mês da fatura da 1ª parcela (AAAA-MM do vencimento).</param>
+/// <param name="MesFaturaAjustado">Ajuste manual do mês da 1ª parcela (AAAA-MM) ou nulo, se o cálculo é automático.</param>
+/// <param name="QuantidadeParcelas">1 = à vista.</param>
+/// <param name="Parcelas">Parcelas em ordem de número.</param>
 public record CompraDto(Guid Id, string Descricao, Guid CategoriaId, decimal Valor, DateOnly DataCompra, Guid CartaoId,
-    DateOnly VencimentoFatura, string MesFatura, string? MesFaturaAjustado)
+    DateOnly VencimentoFatura, string MesFatura, string? MesFaturaAjustado, int QuantidadeParcelas,
+    IReadOnlyList<ParcelaDto> Parcelas)
 {
     public static CompraDto De(Compra c) => new(c.Id, c.Descricao, c.CategoriaId, c.Valor, c.DataCompra, c.CartaoId,
-        c.VencimentoFatura, c.MesFatura.ToString(), c.MesFaturaAjustado?.ToString());
+        c.VencimentoFatura, c.MesFatura.ToString(), c.MesFaturaAjustado?.ToString(), c.QuantidadeParcelas,
+        c.Parcelas.Select(p => ParcelaDto.De(c, p)).ToList());
 }
 
 /// <summary>
 /// Mês da fatura chega como texto para que um valor inválido gere mensagem em português.
 /// Nulo ou vazio: o vencimento é calculado pela data da compra e pelo cartão.
+/// <paramref name="QuantidadeParcelas"/> nulo vale 1 (à vista).
 /// </summary>
 public record CompraRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? DataCompra, Guid? CartaoId,
-    string? MesFatura)
+    string? MesFatura, int? QuantidadeParcelas = null)
 {
-    public DadosCompra ParaDados() => new(Descricao, CategoriaId, Valor, DataCompra, CartaoId, MesFatura);
+    public DadosCompra ParaDados() =>
+        new(Descricao, CategoriaId, Valor, DataCompra, CartaoId, MesFatura, QuantidadeParcelas);
 }
+
+/// <summary>Novo valor de uma parcela (ajuste manual).</summary>
+public record AjusteParcelaRequest(decimal? Valor);
 
 public static class CompraEndpoints
 {
@@ -31,7 +53,8 @@ public static class CompraEndpoints
     {
         var grupo = app.MapGroup("/compras").RequireAuthorization();
 
-        // ?mes=AAAA-MM filtra pelo mês do vencimento da fatura; ?cartaoId= filtra pelo cartão. Sem eles, lista todas.
+        // ?mes=AAAA-MM filtra as compras com alguma parcela vencendo no mês; ?cartaoId= filtra pelo cartão.
+        // Sem eles, lista todas.
         grupo.MapGet("/", async (string? mes, string? cartaoId, ClaimsPrincipal user, CompraService servico,
             CancellationToken ct) =>
         {
@@ -78,6 +101,14 @@ public static class CompraEndpoints
             return r.Sucesso ? Results.Ok(CompraDto.De(r.Compra!)) : Erro(r.Erro!.Value);
         });
 
+        // Ajuste manual do valor de uma parcela; devolve a compra com todas as parcelas.
+        grupo.MapPut("/{id:guid}/parcelas/{numero:int}", async (Guid id, int numero, AjusteParcelaRequest req,
+            ClaimsPrincipal user, CompraService servico, CancellationToken ct) =>
+        {
+            var r = await servico.AjustarParcelaAsync(id, UsuarioId(user), numero, req.Valor, ct);
+            return r.Sucesso ? Results.Ok(CompraDto.De(r.Compra!)) : Erro(r.Erro!.Value);
+        });
+
         grupo.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user, CompraService servico, CancellationToken ct) =>
         {
             var r = await servico.ExcluirAsync(id, UsuarioId(user), ct);
@@ -93,6 +124,9 @@ public static class CompraEndpoints
     private static IResult Erro(ErroCompra erro) => erro switch
     {
         ErroCompra.NaoEncontrada => Results.Problem("Compra não encontrada.", statusCode: 404),
+        ErroCompra.ParcelaNaoEncontrada => Results.Problem("Parcela não encontrada.", statusCode: 404),
+        ErroCompra.ParcelaTravada => Results.Problem(
+            "Esta parcela está numa fatura já paga e não pode ser alterada.", statusCode: 409),
         _ => Results.Problem(Mensagem(erro), statusCode: 400),
     };
 
@@ -112,6 +146,14 @@ public static class CompraEndpoints
         ErroCompra.CartaoInvalido => "Cartão inválido: escolha um dos seus cartões.",
         ErroCompra.CartaoInativo => "Este cartão está inativo e não aceita novas compras.",
         ErroCompra.MesFaturaInvalido => "Mês da fatura inválido. Use o formato AAAA-MM.",
+        ErroCompra.QuantidadeParcelasInvalida =>
+            $"O número de parcelas vai de {Parcelamento.MinimoParcelas} a {Parcelamento.MaximoParcelas}.",
+        ErroCompra.ValorInsuficienteParaParcelas =>
+            "O valor não dá para dividir nesse número de parcelas: cada parcela precisa ser de pelo menos R$ 0,01.",
+        ErroCompra.SemParcelasPosteriores =>
+            "Não há parcelas depois desta para receber a diferença. Ajuste uma parcela anterior ou edite a compra.",
+        ErroCompra.RedistribuicaoInvalida =>
+            "Com esse valor, alguma das parcelas seguintes ficaria abaixo de R$ 0,01.",
         _ => "Não foi possível salvar a compra.",
     };
 }
