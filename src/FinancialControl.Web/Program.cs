@@ -1,11 +1,13 @@
 using System.Security.Claims;
 using System.Text.Json.Serialization;
+using FinancialControl.Application.Cartoes;
 using FinancialControl.Application.Categorias;
 using FinancialControl.Application.Despesas;
 using FinancialControl.Application.Receitas;
 using FinancialControl.Application.Saldos;
 using FinancialControl.Application.Usuarios;
 using FinancialControl.Infrastructure;
+using FinancialControl.Infrastructure.Cartoes;
 using FinancialControl.Infrastructure.Categorias;
 using FinancialControl.Infrastructure.Despesas;
 using FinancialControl.Infrastructure.Receitas;
@@ -35,6 +37,9 @@ builder.Services.AddScoped<ReceitaService>();
 builder.Services.AddScoped<IDespesaRepositorio, DespesaRepositorio>();
 builder.Services.AddScoped<DespesaService>();
 builder.Services.AddScoped<SaldoService>();
+builder.Services.AddScoped<ICartaoRepositorio, CartaoRepositorio>();
+builder.Services.AddScoped<IUsoDeCartao, UsoDeCartao>();
+builder.Services.AddScoped<CartaoService>();
 builder.Services.AddScoped<IContasDeUsuario, ContasDeUsuario>();
 builder.Services.AddScoped<AdminUsuariosService>();
 // Relógio próprio das despesas e do saldo (testes trocam por um fixo sem afetar o Identity).
@@ -87,6 +92,7 @@ app.MapCategorias();
 app.MapReceitas();
 app.MapDespesas();
 app.MapSaldo();
+app.MapCartoes();
 app.MapAdminUsuarios();
 
 app.Run();

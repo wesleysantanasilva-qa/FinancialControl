@@ -1,3 +1,4 @@
+using FinancialControl.Domain.Cartoes;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
@@ -16,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Categoria> Categorias => Set<Categoria>();
     public DbSet<Receita> Receitas => Set<Receita>();
     public DbSet<Despesa> Despesas => Set<Despesa>();
+    public DbSet<Cartao> Cartoes => Set<Cartao>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -75,6 +77,26 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // A regra "categoria em uso não pode ser excluída" fica no serviço; a FK só garante a integridade.
             b.HasOne<Categoria>().WithMany().HasForeignKey(d => d.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             b.HasIndex(d => new { d.UsuarioId, d.Vencimento });
+        });
+
+        builder.Entity<Cartao>(b =>
+        {
+            b.ToTable("Cartoes", t =>
+            {
+                t.HasCheckConstraint("CK_Cartoes_DiaFechamento", "\"DiaFechamento\" BETWEEN 1 AND 31");
+                t.HasCheckConstraint("CK_Cartoes_DiaVencimento", "\"DiaVencimento\" BETWEEN 1 AND 31");
+            });
+            b.HasKey(c => c.Id);
+            b.Property(c => c.Id).ValueGeneratedNever();
+            b.Property(c => c.UsuarioId).IsRequired();
+            b.Property(c => c.Nome).HasMaxLength(Cartao.TamanhoMaximoNome).IsRequired();
+            b.Property(c => c.NomeNormalizado).HasMaxLength(Cartao.TamanhoMaximoNome).IsRequired();
+            b.Property(c => c.DiaFechamento).IsRequired();
+            b.Property(c => c.DiaVencimento).IsRequired();
+            b.Property(c => c.Ativo).IsRequired();
+            b.HasOne<IdentityUser>().WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            // Nome único por usuário, entre ativos e inativos; o serviço devolve 409 antes de chegar aqui.
+            b.HasIndex(c => new { c.UsuarioId, c.NomeNormalizado }).IsUnique();
         });
     }
 }

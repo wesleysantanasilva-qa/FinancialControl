@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import Categorias from './Categorias'
 import Receitas from './Receitas'
 import Despesas from './Despesas'
+import Cartoes from './Cartoes'
 import Saldo from './Saldo'
 import Usuarios from './Usuarios'
 
-type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas' | 'usuarios'
+type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas' | 'cartoes' | 'usuarios'
 type Usuario = { email: string; papel: 'Admin' | 'Usuario' | null }
 
 async function buscarUsuario(): Promise<Usuario | null> {
@@ -55,13 +56,15 @@ export default function App() {
           <button type="button" aria-pressed={tela === 'inicio'} onClick={() => setTela('inicio')}>Início</button>{' '}
           <button type="button" aria-pressed={tela === 'categorias'} onClick={() => setTela('categorias')}>Categorias</button>{' '}
           <button type="button" aria-pressed={tela === 'receitas'} onClick={() => setTela('receitas')}>Receitas</button>{' '}
-          <button type="button" aria-pressed={tela === 'despesas'} onClick={() => setTela('despesas')}>Despesas</button>
+          <button type="button" aria-pressed={tela === 'despesas'} onClick={() => setTela('despesas')}>Despesas</button>{' '}
+          <button type="button" aria-pressed={tela === 'cartoes'} onClick={() => setTela('cartoes')}>Cartões</button>
           {admin && <>{' '}<button type="button" aria-pressed={tela === 'usuarios'} onClick={() => setTela('usuarios')}>Usuários</button></>}
         </nav>
         {tela === 'inicio' ? <Saldo />
           : tela === 'categorias' ? <Categorias />
           : tela === 'receitas' ? <Receitas />
           : tela === 'despesas' ? <Despesas />
+          : tela === 'cartoes' ? <Cartoes />
           : admin ? <Usuarios emailLogado={usuario.email} />
           : <Saldo />}
       </main>
