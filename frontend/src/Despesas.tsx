@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useCargaPorFiltro } from './useCargaPorFiltro'
 import CamposRepeticao, { ErroDoCampo } from './Repeticao'
 import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
@@ -37,16 +38,19 @@ async function mensagemDeErro(resposta: Response) {
   return problema?.detail ?? 'Não foi possível concluir a operação'
 }
 
-function api(url: string, method = 'GET', corpo?: unknown) {
+function api(url: string, method = 'GET', corpo?: unknown, signal?: AbortSignal) {
   const headers: Record<string, string> = { 'X-Fuso-Horario': FUSO }
   if (corpo !== undefined) headers['Content-Type'] = 'application/json'
-  return fetch(url, { method, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) })
+  return fetch(url, { method, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo), signal })
 }
 
-async function buscarDespesas(mes: string): Promise<Despesa[]> {
-  const resposta = await api(mes ? `/despesas?mes=${mes}` : '/despesas')
-  return resposta.ok ? resposta.json() : []
+async function buscarDespesas(mes: string, sinal: AbortSignal): Promise<Despesa[]> {
+  const resposta = await api(mes ? `/despesas?mes=${mes}` : '/despesas', 'GET', undefined, sinal)
+  if (!resposta.ok) throw new Error('falha ao listar despesas')
+  return resposta.json()
 }
+
+const NENHUMA_DESPESA: Despesa[] = []
 
 /** Aceita vírgula ou ponto como separador decimal. Vazio vira null; texto não numérico, NaN. */
 function lerValor(texto: string): number | null {
@@ -61,8 +65,10 @@ const CAMPOS_COM_ERRO = ['vencimento', 'repetirAte', 'regraDoDia']
 
 export default function Despesas({ aoGerenciarRecorrencia }: { aoGerenciarRecorrencia?: (id: string) => void }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
-  const [despesas, setDespesas] = useState<Despesa[]>([])
   const [mes, setMes] = useState(hoje().slice(0, 7))
+  // Só a resposta da busca mais recente vale; carregar() usa o mês escolhido no momento da carga.
+  const { dados: despesas, carregando, erro: erroDaCarga, recarregar: carregar } =
+    useCargaPorFiltro(mes, buscarDespesas, NENHUMA_DESPESA, 'Não foi possível carregar as despesas')
   const [form, setForm] = useState(FORM_VAZIO)
   const [repeticao, setRepeticao] = useState(REPETICAO_VAZIA)
   const [editando, setEditando] = useState<string | null>(null)
@@ -71,19 +77,11 @@ export default function Despesas({ aoGerenciarRecorrencia }: { aoGerenciarRecorr
   const [erroCampo, setErroCampo] = useState<ErroDaApi | null>(null)
   const erroDe = (campo: string) => (erroCampo?.campo === campo ? erroCampo.mensagem : undefined)
 
-  async function carregar() {
-    setDespesas(await buscarDespesas(mes))
-  }
-
   useEffect(() => {
     fetch('/categorias')
       .then((r) => (r.ok ? r.json() : []))
       .then((todas: Categoria[]) => setCategorias(todas.filter((c) => c.tipo === 'Despesa')))
   }, [])
-
-  useEffect(() => {
-    buscarDespesas(mes).then(setDespesas)
-  }, [mes])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
     setForm((f) => ({ ...f, [campo]: valor }))
@@ -167,15 +165,16 @@ export default function Despesas({ aoGerenciarRecorrencia }: { aoGerenciarRecorr
       </header>
 
       {erro && <p role="alert">{erro}</p>}
+      {erroDaCarga && <p role="alert">{erroDaCarga}</p>}
 
       <div className="grade">
-        <div className="card card-lista">
+        <div className="card card-lista" aria-busy={carregando}>
           <p className="filtros">
             <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
             <button type="button" onClick={() => setMes('')}>Ver todas</button>
           </p>
 
-          {despesas.length === 0 ? (
+          {erroDaCarga ? null : despesas.length === 0 ? (
             <p className="vazio">Nenhuma despesa {mes ? 'neste mês' : 'cadastrada'}.</p>
           ) : (
             <div className="tabela">

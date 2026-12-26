@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useCargaPorFiltro } from './useCargaPorFiltro'
 import CamposRepeticao, { ErroDoCampo } from './Repeticao'
 import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
@@ -45,20 +46,25 @@ async function mensagemDeErro(resposta: Response) {
   return problema?.detail ?? 'Não foi possível concluir a operação'
 }
 
-function api(url: string, method = 'GET', corpo?: unknown) {
+function api(url: string, method = 'GET', corpo?: unknown, signal?: AbortSignal) {
   const headers: Record<string, string> = { 'X-Fuso-Horario': FUSO }
   if (corpo !== undefined) headers['Content-Type'] = 'application/json'
-  return fetch(url, { method, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) })
+  return fetch(url, { method, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo), signal })
 }
 
-async function buscarCompras(mes: string, cartaoId: string): Promise<Compra[]> {
+type FiltroDeCompras = { mes: string; cartaoId: string }
+
+async function buscarCompras({ mes, cartaoId }: FiltroDeCompras, sinal: AbortSignal): Promise<Compra[]> {
   const filtros = new URLSearchParams()
   if (mes) filtros.set('mes', mes)
   if (cartaoId) filtros.set('cartaoId', cartaoId)
   const consulta = filtros.toString()
-  const resposta = await api(consulta ? `/compras?${consulta}` : '/compras')
-  return resposta.ok ? resposta.json() : []
+  const resposta = await api(consulta ? `/compras?${consulta}` : '/compras', 'GET', undefined, sinal)
+  if (!resposta.ok) throw new Error('falha ao listar compras')
+  return resposta.json()
 }
+
+const NENHUMA_COMPRA: Compra[] = []
 
 /** Aceita vírgula ou ponto como separador decimal. Vazio vira null; texto não numérico, NaN. */
 function lerValor(texto: string): number | null {
@@ -81,9 +87,12 @@ const CAMPOS_COM_ERRO = ['dataCompra', 'quantidadeParcelas', 'repetirAte']
 export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorrencia?: (id: string) => void }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [cartoes, setCartoes] = useState<Cartao[]>([])
-  const [compras, setCompras] = useState<Compra[]>([])
   const [mes, setMes] = useState('')
   const [filtroCartao, setFiltroCartao] = useState('')
+  // Só a resposta da busca mais recente vale (ex.: a carga sem filtro terminando depois da filtrada pelo mês);
+  // carregar() usa o mês e o cartão escolhidos no momento da carga, não os de quando a operação começou.
+  const { dados: compras, carregando, erro: erroDaCarga, recarregar: carregar } = useCargaPorFiltro(
+    { mes, cartaoId: filtroCartao }, buscarCompras, NENHUMA_COMPRA, 'Não foi possível carregar as compras')
   const [form, setForm] = useState(FORM_VAZIO)
   const [repeticao, setRepeticao] = useState(REPETICAO_VAZIA)
   const [editando, setEditando] = useState<Compra | null>(null)
@@ -97,20 +106,6 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
   const parcelasDigitadas = lerInteiro(form.parcelas)
   const formParcelado = parcelasDigitadas !== null && !Number.isNaN(parcelasDigitadas) && parcelasDigitadas > 1
 
-  // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga sem filtro
-  // terminando depois da filtrada pelo mês) é descartada, para não sobrescrever a lista com dados de outro filtro.
-  const ultimaBusca = useRef(0)
-
-  async function buscarEMostrar(mesBuscado: string, cartaoBuscado: string) {
-    const busca = ++ultimaBusca.current
-    const lista = await buscarCompras(mesBuscado, cartaoBuscado)
-    if (busca === ultimaBusca.current) setCompras(lista)
-  }
-
-  async function carregar() {
-    await buscarEMostrar(mes, filtroCartao)
-  }
-
   useEffect(() => {
     fetch('/categorias')
       .then((r) => (r.ok ? r.json() : []))
@@ -120,13 +115,6 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
       .then((r) => (r.ok ? r.json() : []))
       .then(setCartoes)
   }, [])
-
-  useEffect(() => {
-    const busca = ++ultimaBusca.current
-    buscarCompras(mes, filtroCartao).then((lista) => {
-      if (busca === ultimaBusca.current) setCompras(lista)
-    })
-  }, [mes, filtroCartao])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: string) {
     setForm((f) => ({ ...f, [campo]: valor }))
@@ -231,9 +219,10 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
       </header>
 
       {erro && <p role="alert">{erro}</p>}
+      {erroDaCarga && <p role="alert">{erroDaCarga}</p>}
 
       <div className="grade">
-        <div className="card card-lista">
+        <div className="card card-lista" aria-busy={carregando}>
           <p className="filtros">
             <label>Mês da fatura <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
             <label>Filtrar por cartão{' '}
@@ -245,7 +234,7 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
             <button type="button" onClick={() => { setMes(''); setFiltroCartao('') }}>Ver todas</button>
           </p>
 
-          {compras.length === 0 ? (
+          {erroDaCarga ? null : compras.length === 0 ? (
             <p className="vazio">Nenhuma compra {mes || filtroCartao ? 'com estes filtros' : 'cadastrada'}.</p>
           ) : (
             <div className="tabela">

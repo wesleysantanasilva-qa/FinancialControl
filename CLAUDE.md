@@ -120,6 +120,8 @@ Os passos 3 a 5 podem ser trocados por `.\scripts\dev-iniciar.ps1 -SemNavegador`
 - Valores monetários em `decimal`, arredondados em 2 casas.
 - Cada usuário só acessa os próprios dados. Acessar dado de outro usuário pelo ID retorna 404.
 - A autenticação usa cookie HttpOnly do Identity.
+- **Carregamento por filtro ignora respostas antigas.** Lista que depende de filtro (mês, cartão...) e recarrega depois de salvar usa o hook `useCargaPorFiltro` (`frontend/src/useCargaPorFiltro.ts`), sem biblioteca nova: cada carga cancela a anterior (AbortController), só a resposta mais recente muda os dados, o "carregando" (`aria-busy` no card da lista) e o erro, e a requisição cancelada não mostra erro nem gera mensagem no console. `recarregar()` usa o filtro ATUAL no momento da carga, não o do clique. A função de busca fica fora do componente, recebe `(filtro, sinal)`, repassa o sinal ao `fetch` e lança erro em resposta não OK. Já usam: Despesas, Compras no cartão e Receitas. Faturas e Saldo, sem salvar-e-recarregar com filtro, usam a flag `ativo` no cleanup do efeito e recarregam por estado; telas novas por filtro usam o hook.
+  - Teste E2E: atrase a resposta antiga com `RotaSegurada` (`tests/FinancialControl.E2E/RotaSegurada.cs`), que segura a rota até `LiberarAsync()` sem espera fixa; exemplos em `RespostasAntigasTests.cs`.
 
 ## Regras de negócio fechadas
 

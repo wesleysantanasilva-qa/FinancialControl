@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useCargaPorFiltro } from './useCargaPorFiltro'
 import CamposRepeticao, { ErroDoCampo } from './Repeticao'
 import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
@@ -47,10 +48,14 @@ async function mensagemDeErro(resposta: Response) {
   return problema?.detail ?? 'Não foi possível concluir a operação'
 }
 
-async function buscarReceitas(mes: string): Promise<Receita[]> {
-  const resposta = await fetch(mes ? `/receitas?mes=${mes}` : '/receitas', { headers: { 'X-Fuso-Horario': FUSO } })
-  return resposta.ok ? resposta.json() : []
+async function buscarReceitas(mes: string, sinal: AbortSignal): Promise<Receita[]> {
+  const resposta = await fetch(mes ? `/receitas?mes=${mes}` : '/receitas',
+    { headers: { 'X-Fuso-Horario': FUSO }, signal: sinal })
+  if (!resposta.ok) throw new Error('falha ao listar receitas')
+  return resposta.json()
 }
+
+const NENHUMA_RECEITA: Receita[] = []
 
 /** Envia também o fuso: com "Repetir todo mês", a API usa o "hoje" do usuário (mês atual). */
 function enviarJson(url: string, method: string, corpo: unknown) {
@@ -81,8 +86,11 @@ const CAMPOS_COM_ERRO = ['data', 'mesReferencia', 'repetirAte', 'regraDoDia']
 
 export default function Receitas({ aoGerenciarRecorrencia }: { aoGerenciarRecorrencia?: (id: string) => void }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
-  const [receitas, setReceitas] = useState<Receita[]>([])
   const [mes, setMes] = useState(hoje().slice(0, 7))
+  // Só a resposta da busca mais recente vale (ex.: a carga do mês atual terminando depois da busca de outro mês);
+  // carregar() depois de salvar ou excluir usa o mês escolhido no momento da carga, não o do clique.
+  const { dados: receitas, carregando, erro: erroDaCarga, recarregar: carregar } =
+    useCargaPorFiltro(mes, buscarReceitas, NENHUMA_RECEITA, 'Não foi possível carregar as receitas')
   const [form, setForm] = useState(FORM_VAZIO)
   const [repeticao, setRepeticao] = useState(REPETICAO_VAZIA)
   const [editando, setEditando] = useState<string | null>(null)
@@ -90,34 +98,12 @@ export default function Receitas({ aoGerenciarRecorrencia }: { aoGerenciarRecorr
   const [erroCampo, setErroCampo] = useState<ErroDaApi | null>(null)
   const erroDe = (campo: string) => (erroCampo?.campo === campo ? erroCampo.mensagem : undefined)
 
-  // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga do mês
-  // atual terminando depois da busca de outro mês) é descartada, para não sobrescrever a lista com outro filtro.
-  const ultimaBusca = useRef(0)
-  // Mês do filtro no momento da busca: recarregar depois de salvar ou excluir usa o mês escolhido AGORA, e não o
-  // de quando a operação começou (o usuário pode ter trocado de mês enquanto ela respondia).
-  const mesDoFiltro = useRef(mes)
-  useEffect(() => {
-    mesDoFiltro.current = mes
-  }, [mes])
-
-  async function carregar() {
-    const busca = ++ultimaBusca.current
-    const lista = await buscarReceitas(mesDoFiltro.current)
-    if (busca === ultimaBusca.current) setReceitas(lista)
-  }
-
   useEffect(() => {
     fetch('/categorias')
       .then((r) => (r.ok ? r.json() : []))
       .then((todas: Categoria[]) => setCategorias(todas.filter((c) => c.tipo === 'Receita')))
   }, [])
 
-  useEffect(() => {
-    const busca = ++ultimaBusca.current
-    buscarReceitas(mes).then((lista) => {
-      if (busca === ultimaBusca.current) setReceitas(lista)
-    })
-  }, [mes])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
     setForm((f) => ({ ...f, [campo]: valor }))
@@ -188,15 +174,16 @@ export default function Receitas({ aoGerenciarRecorrencia }: { aoGerenciarRecorr
       </header>
 
       {erro && <p role="alert">{erro}</p>}
+      {erroDaCarga && <p role="alert">{erroDaCarga}</p>}
 
       <div className="grade">
-      <div className="card card-lista">
+      <div className="card card-lista" aria-busy={carregando}>
       <p className="filtros">
         <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
         <button type="button" onClick={() => setMes('')}>Ver todas</button>
       </p>
 
-      {receitas.length === 0 ? (
+      {erroDaCarga ? null : receitas.length === 0 ? (
         <p className="vazio">Nenhuma receita {mes ? 'neste mês' : 'cadastrada'}.</p>
       ) : (
         <div className="tabela">
