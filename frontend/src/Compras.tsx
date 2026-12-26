@@ -234,7 +234,7 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
             <button type="button" onClick={() => { setMes(''); setFiltroCartao('') }}>Ver todas</button>
           </p>
 
-          {compras.length === 0 ? (
+          {erroDaCarga ? null : compras.length === 0 ? (
             <p className="vazio">Nenhuma compra {mes || filtroCartao ? 'com estes filtros' : 'cadastrada'}.</p>
           ) : (
             <div className="tabela">

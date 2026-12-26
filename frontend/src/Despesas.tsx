@@ -174,7 +174,7 @@ export default function Despesas({ aoGerenciarRecorrencia }: { aoGerenciarRecorr
             <button type="button" onClick={() => setMes('')}>Ver todas</button>
           </p>
 
-          {despesas.length === 0 ? (
+          {erroDaCarga ? null : despesas.length === 0 ? (
             <p className="vazio">Nenhuma despesa {mes ? 'neste mês' : 'cadastrada'}.</p>
           ) : (
             <div className="tabela">

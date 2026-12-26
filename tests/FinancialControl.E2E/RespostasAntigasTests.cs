@@ -192,15 +192,22 @@ public class RespostasAntigasTests : PageTest
     [Theory]
     [InlineData("500")]
     [InlineData("rede")]
-    public async Task Despesas_falha_ao_listar_mostra_aviso_e_recarga_bem_sucedida_o_remove(string falha)
+    public async Task Despesas_falha_ao_listar_mostra_aviso_limpa_a_lista_e_recarga_bem_sucedida_o_remove(string falha)
     {
+        await CriarAsync("despesas", new { descricao = "Aluguel de abril", categoriaId = Moradia, valor = 1500.00m, vencimento = "2031-04-05" });
         await AbrirDespesasAsync();
+        await FiltrarEEsperarAsync(FiltroDeDespesas, "despesas", "2031-04");
+        await Expect(Item(ListaDeDespesas, "Aluguel de abril")).ToContainTextAsync("R$ 1.500,00");
         var marco = ListaDoMes("despesas", "2031-03");
         await FalharListagemAsync(marco, falha);
 
+        // Março falha: aparece o aviso e a lista de abril some (nem lista, nem "nenhuma despesa").
         await FiltroDeDespesas.FillAsync("2031-03");
         await Expect(Alerta).ToHaveTextAsync("Não foi possível carregar as despesas");
         await Expect(CardDaLista).ToHaveAttributeAsync("aria-busy", "false");
+        await Expect(Lista(ListaDeDespesas)).ToHaveCountAsync(0);
+        await Expect(Page.GetByText("Aluguel de abril")).ToHaveCountAsync(0);
+        await Expect(Page.GetByText("Nenhuma despesa neste mês.")).ToHaveCountAsync(0);
 
         // A API volta: salvar recarrega a lista com sucesso e o aviso some.
         await Page.UnrouteAsync(marco);
@@ -333,16 +340,23 @@ public class RespostasAntigasTests : PageTest
     [Theory]
     [InlineData("500")]
     [InlineData("rede")]
-    public async Task Compras_falha_ao_listar_mostra_aviso_e_recarga_bem_sucedida_o_remove(string falha)
+    public async Task Compras_falha_ao_listar_mostra_aviso_limpa_a_lista_e_recarga_bem_sucedida_o_remove(string falha)
     {
-        await CartaoAsync();
+        var cartaoId = await CartaoAsync();
+        await CriarCompraAsync(cartaoId, "Mercado de abril", 300.00m, "2031-04");
         await AbrirComprasAsync();
+        await FiltrarEEsperarAsync(FiltroDeCompras, "compras", "2031-04");
+        await Expect(Item(ListaDeCompras, "Mercado de abril")).ToContainTextAsync("R$ 300,00");
         var marco = ListaDoMes("compras", "2031-03");
         await FalharListagemAsync(marco, falha);
 
+        // Março falha: aparece o aviso e a lista de abril some (nem lista, nem "nenhuma compra").
         await FiltroDeCompras.FillAsync("2031-03");
         await Expect(Alerta).ToHaveTextAsync("Não foi possível carregar as compras");
         await Expect(CardDaLista).ToHaveAttributeAsync("aria-busy", "false");
+        await Expect(Lista(ListaDeCompras)).ToHaveCountAsync(0);
+        await Expect(Page.GetByText("Mercado de abril")).ToHaveCountAsync(0);
+        await Expect(Page.GetByText("Nenhuma compra com estes filtros.")).ToHaveCountAsync(0);
 
         // A API volta: salvar recarrega a lista com sucesso e o aviso some.
         await Page.UnrouteAsync(marco);

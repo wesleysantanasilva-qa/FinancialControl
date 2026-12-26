@@ -183,7 +183,7 @@ export default function Receitas({ aoGerenciarRecorrencia }: { aoGerenciarRecorr
         <button type="button" onClick={() => setMes('')}>Ver todas</button>
       </p>
 
-      {receitas.length === 0 ? (
+      {erroDaCarga ? null : receitas.length === 0 ? (
         <p className="vazio">Nenhuma receita {mes ? 'neste mês' : 'cadastrada'}.</p>
       ) : (
         <div className="tabela">

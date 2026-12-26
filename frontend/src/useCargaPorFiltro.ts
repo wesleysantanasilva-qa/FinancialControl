@@ -11,7 +11,8 @@ export type Busca<F, T> = (filtro: F, sinal: AbortSignal) => Promise<T>
  * - Carrega sozinho ao montar e sempre que o filtro muda (comparado pelo conteúdo, não pela referência).
  * - `recarregar()` (ex.: depois de salvar) usa o filtro ATUAL no momento da carga, nunca o de quando a operação
  *   começou: o usuário pode ter trocado o filtro enquanto ela respondia.
- * - `busca` deve ser estável (definida fora do componente).
+ * - Se a carga falha, os dados voltam a `inicial` (a tela não mostra a lista de outro filtro junto do erro).
+ * - `busca` e `inicial` devem ser estáveis (definidos fora do componente).
  */
 export function useCargaPorFiltro<F, T>(filtro: F, busca: Busca<F, T>, inicial: T, mensagemDeErro: string) {
   const [dados, setDados] = useState<T>(inicial)
@@ -36,11 +37,14 @@ export function useCargaPorFiltro<F, T>(filtro: F, busca: Busca<F, T>, inicial: 
       setDados(resultado)
       setErro('')
     } catch {
-      if (!atual.signal.aborted) setErro(mensagemDeErro)
+      if (atual.signal.aborted) return
+      // A lista na tela é de outro filtro (ou desatualizada): some junto com o aviso de erro.
+      setDados(inicial)
+      setErro(mensagemDeErro)
     } finally {
       if (!atual.signal.aborted) setCarregando(false)
     }
-  }, [busca, mensagemDeErro])
+  }, [busca, inicial, mensagemDeErro])
 
   const chave = JSON.stringify(filtro)
   useEffect(() => {
