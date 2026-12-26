@@ -70,6 +70,14 @@ builder.Services.ConfigureApplicationCookie(o =>
 
 var app = builder.Build();
 
+// "dotnet run -- redefinir-senha-admin": só no banco local de Development; troca a senha e sai, sem subir a API.
+if (RedefinirSenhaAdmin.FoiPedido(args))
+{
+    Environment.ExitCode = await RedefinirSenhaAdmin.ExecutarAsync(app.Services, app.Configuration,
+        app.Environment, app.Logger);
+    return;
+}
+
 await AdminInicial.GarantirAsync(app.Services, app.Configuration, app.Logger);
 
 app.UseAuthentication();

@@ -82,6 +82,26 @@ public sealed record AdminInicialGarantido(
     public IReadOnlyList<string> Mensagens { get; } = Mensagens ?? [];
 }
 
+public enum ResultadoRedefinicaoAdmin
+{
+    /// <summary>Admin:Email não configurado: nada mudou.</summary>
+    SemEmail,
+    /// <summary>Admin:Senha não configurada: nada mudou.</summary>
+    SemSenha,
+    /// <summary>O Identity recusou a senha (ou o e-mail, na criação); ver mensagens. Nada mudou.</summary>
+    Recusado,
+    /// <summary>A conta não existia e foi criada como admin.</summary>
+    Criado,
+    /// <summary>A conta existia: senha trocada, bloqueio e tentativas erradas limpos, papel Admin garantido.</summary>
+    Redefinido,
+}
+
+public sealed record AdminRedefinido(ResultadoRedefinicaoAdmin Resultado, IReadOnlyList<string>? Mensagens = null)
+{
+    public IReadOnlyList<string> Mensagens { get; } = Mensagens ?? [];
+    public bool Sucesso => Resultado is ResultadoRedefinicaoAdmin.Criado or ResultadoRedefinicaoAdmin.Redefinido;
+}
+
 /// <summary>Regras da administração de usuários.</summary>
 public class AdminUsuariosService(IContasDeUsuario contas)
 {
@@ -175,5 +195,35 @@ public class AdminUsuariosService(IContasDeUsuario contas)
         if (string.IsNullOrEmpty(senha)) return new(ResultadoAdminInicial.SemSenha);
         var erros = await contas.CriarAsync(email, senha, Papeis.Admin, ct);
         return erros.Count > 0 ? new(ResultadoAdminInicial.Recusado, erros) : new(ResultadoAdminInicial.Criado);
+    }
+
+    /// <summary>
+    /// Recupera o acesso do admin configurado (uso só no banco local de desenvolvimento): troca a senha da conta
+    /// pela informada, com a regra de senha do Identity, limpa o bloqueio e as tentativas erradas e garante o
+    /// papel Admin. Se a senha for recusada, nada muda. Se a conta não existe, cria como admin.
+    /// </summary>
+    public async Task<AdminRedefinido> RedefinirSenhaDoAdminAsync(string? email, string? senha,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return new(ResultadoRedefinicaoAdmin.SemEmail);
+        if (string.IsNullOrEmpty(senha)) return new(ResultadoRedefinicaoAdmin.SemSenha);
+        email = email.Trim();
+
+        var existente = await contas.ObterPorEmailAsync(email, ct);
+        if (existente is null)
+        {
+            var errosAoCriar = await contas.CriarAsync(email, senha, Papeis.Admin, ct);
+            return errosAoCriar.Count > 0
+                ? new(ResultadoRedefinicaoAdmin.Recusado, errosAoCriar)
+                : new(ResultadoRedefinicaoAdmin.Criado);
+        }
+
+        // A senha vem primeiro: se o Identity recusar, o bloqueio e o papel ficam como estavam.
+        var erros = await contas.RedefinirSenhaAsync(existente.Id, senha, ct);
+        if (erros.Count > 0) return new(ResultadoRedefinicaoAdmin.Recusado, erros);
+
+        await contas.DesbloquearAsync(existente.Id, ct);
+        if (existente.Papel != Papeis.Admin) await contas.DefinirPapelAsync(existente.Id, Papeis.Admin, ct);
+        return new(ResultadoRedefinicaoAdmin.Redefinido);
     }
 }
