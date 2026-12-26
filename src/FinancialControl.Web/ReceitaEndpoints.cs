@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using FinancialControl.Application.Receitas;
+using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Receitas;
 
 namespace FinancialControl.Web;
@@ -19,11 +20,16 @@ public record ReceitaDto(Guid Id, string Descricao, Guid CategoriaId, decimal Va
 /// <summary>
 /// Status e mês de referência chegam como texto para que um valor inválido gere mensagem em português.
 /// Mês de referência nulo ou vazio: vale o mês da data.
+/// Só no POST: <paramref name="RepetirTodoMes"/> verdadeiro cria uma receita fixa da qual esta receita é a primeira
+/// ocorrência; <paramref name="RegraDoDia"/> ("DiaFixo", padrão, ou "UltimoDiaUtil") e <paramref name="RepetirAte"/>
+/// (fim opcional). O mês de referência define a regra da recorrência (mesmo mês ou mês seguinte).
 /// </summary>
 public record ReceitaRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Data, string? Status,
-    string? MesReferencia)
+    string? MesReferencia, bool? RepetirTodoMes = null, string? RegraDoDia = null, DateOnly? RepetirAte = null)
 {
     public DadosReceita ParaDados() => new(Descricao, CategoriaId, Valor, Data, Status, MesReferencia);
+
+    public DadosRepeticao ParaRepeticao() => new(RepetirTodoMes, RegraDoDia, RepetirAte);
 }
 
 public static class ReceitaEndpoints
@@ -56,16 +62,26 @@ public static class ReceitaEndpoints
                 ? Results.Ok(ReceitaDto.De(r))
                 : Erro(ErroReceita.NaoEncontrada));
 
-        grupo.MapPost("/", async (ReceitaRequest req, ClaimsPrincipal user, ReceitaService servico, CancellationToken ct) =>
+        grupo.MapPost("/", async (ReceitaRequest req, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
+            ReceitaService servico, CancellationToken ct) =>
         {
-            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), ct);
+            // O "hoje" do usuário só é preciso para repetir todo mês: sem repetição, o fuso nem é lido (como antes).
+            var repeticao = req.ParaRepeticao();
+            DateOnly? hoje = null;
+            if (repeticao.TemAlgumCampo)
+            {
+                if (relogio.HojeDe(http) is not { } dia) return FusoInvalido();
+                hoje = dia;
+            }
+            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), repeticao, hoje, ct);
             return r.Sucesso
                 ? Results.Created($"/receitas/{r.Receita!.Id}", ReceitaDto.De(r.Receita))
-                : Erro(r.Erro!.Value);
+                : Erro(r);
         });
 
         grupo.MapPut("/{id:guid}", async (Guid id, ReceitaRequest req, ClaimsPrincipal user, ReceitaService servico, CancellationToken ct) =>
         {
+            if (req.ParaRepeticao().TemAlgumCampo) return RepeticaoEndpoints.SoNoPost();
             var r = await servico.EditarAsync(id, UsuarioId(user), req.ParaDados(), ct);
             return r.Sucesso ? Results.Ok(ReceitaDto.De(r.Receita!)) : Erro(r.Erro!.Value);
         });
@@ -78,6 +94,12 @@ public static class ReceitaEndpoints
     }
 
     private static string UsuarioId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+    private static IResult FusoInvalido() =>
+        Results.Problem($"Fuso horário inválido no cabeçalho {RelogioDoUsuario.Cabecalho}.", statusCode: 400);
+
+    private static IResult Erro(ResultadoReceita r) =>
+        r.Repeticao is { } falha ? RepeticaoEndpoints.Erro(falha, "data") : Erro(r.Erro!.Value);
 
     private static IResult Erro(ErroReceita erro) => erro switch
     {

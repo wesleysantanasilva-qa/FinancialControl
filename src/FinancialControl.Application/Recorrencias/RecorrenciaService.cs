@@ -39,6 +39,13 @@ public interface IRecorrenciaRepositorio
     Task<Dictionary<Guid, DateOnly>> ProximasGravadasAsync(string usuarioId, DateOnly hoje, Guid? recorrenciaId = null,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Vencimento da fatura (1ª parcela) da compra gravada de menor data de <paramref name="hoje"/> em diante, por
+    /// compra recorrente do usuário (ainda vinculada). Com <paramref name="recorrenciaId"/>, só dessa recorrência.
+    /// </summary>
+    Task<Dictionary<Guid, DateOnly>> ProximasFaturasGravadasAsync(string usuarioId, DateOnly hoje,
+        Guid? recorrenciaId = null, CancellationToken ct = default);
+
     void Adicionar(Recorrencia recorrencia);
     void Remover(Recorrencia recorrencia);
     void AdicionarOcorrencia(Despesa despesa);
@@ -149,6 +156,29 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
             r => gravadas.TryGetValue(r.Id, out var data) ? data : r.ProximaOcorrencia(hoje));
     }
 
+    /// <summary>
+    /// Vencimento da fatura da próxima ocorrência de cada compra recorrente (as de outros tipos não aparecem): o da
+    /// compra GRAVADA de menor data de <paramref name="hoje"/> em diante (com um eventual ajuste manual); sem nenhuma
+    /// gravada, o calculado pela regra de fatura do cartão a partir de <paramref name="proximas"/>. Nulo se não houver
+    /// próxima ocorrência.
+    /// </summary>
+    public async Task<Dictionary<Guid, DateOnly?>> ProximasFaturasAsync(string usuarioId,
+        IEnumerable<Recorrencia> recorrencias, IReadOnlyDictionary<Guid, DateOnly?> proximas, DateOnly hoje,
+        Guid? recorrenciaId = null, CancellationToken ct = default)
+    {
+        var deCompra = recorrencias.Where(r => r.Tipo == TipoRecorrencia.CompraCartao).ToList();
+        if (deCompra.Count == 0) return [];
+
+        var gravadas = await repositorio.ProximasFaturasGravadasAsync(usuarioId, hoje, recorrenciaId, ct);
+        var doUsuario = await cartoes.ListarAsync(usuarioId, somenteAtivos: false, ct);
+        return deCompra.ToDictionary(r => r.Id, r =>
+        {
+            if (gravadas.TryGetValue(r.Id, out var vencimento)) return vencimento;
+            if (proximas.GetValueOrDefault(r.Id) is not { } data) return (DateOnly?)null;
+            return doUsuario.FirstOrDefault(c => c.Id == r.CartaoId)?.VencimentoDaFatura(data);
+        });
+    }
+
     /// <summary>Cria a recorrência e gera as ocorrências da janela. <paramref name="hoje"/> é a data local do usuário.</summary>
     public async Task<ResultadoRecorrencia> CriarAsync(string usuarioId, DadosRecorrencia dados, DateOnly hoje,
         CancellationToken ct = default)
@@ -162,6 +192,68 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         var geracao = await GerarAsync(recorrencia, new HashSet<MesDeReferencia>(), hoje, v.Cartao, ct);
         if (!await repositorio.SalvarAsync(ct)) return ResultadoRecorrencia.Falha(ErroRecorrencia.Conflito);
         return ResultadoRecorrencia.Ok(recorrencia, geracao.Pulados);
+    }
+
+    /// <summary>
+    /// "Repetir todo mês" na receita: a <paramref name="receita"/> nova (já validada, ainda não gravada) vira a
+    /// PRIMEIRA ocorrência de uma receita fixa criada com os dados dela; as próximas são geradas a partir do mês
+    /// seguinte até o fim da janela. Tudo é gravado numa só operação (nada fica gravado se falhar).
+    /// </summary>
+    public Task<FalhaRepeticao?> CriarComPrimeiraOcorrenciaAsync(Receita receita, RegrasDeRepeticao.Regras regras,
+        DateOnly? fim, DateOnly hoje, CancellationToken ct = default)
+    {
+        var recorrencia = NovaAPartirDe(receita.UsuarioId, TipoRecorrencia.Receita, receita.Descricao,
+            receita.CategoriaId, receita.Valor, receita.Data, regras, fim, cartaoId: null);
+        var mes = MesDeReferencia.De(receita.Data);
+        receita.VincularComoPrimeiraOcorrencia(recorrencia, mes);
+        repositorio.AdicionarOcorrencia(receita);
+        return GravarComPrimeiraAsync(recorrencia, mes, cartao: null, hoje, ct);
+    }
+
+    /// <summary>"Repetir todo mês" na despesa: como na receita; as próximas nascem pendentes.</summary>
+    public Task<FalhaRepeticao?> CriarComPrimeiraOcorrenciaAsync(Despesa despesa, RegrasDeRepeticao.Regras regras,
+        DateOnly? fim, DateOnly hoje, CancellationToken ct = default)
+    {
+        var recorrencia = NovaAPartirDe(despesa.UsuarioId, TipoRecorrencia.Despesa, despesa.Descricao,
+            despesa.CategoriaId, despesa.Valor, despesa.Vencimento, regras, fim, cartaoId: null);
+        var mes = MesDeReferencia.De(despesa.Vencimento);
+        despesa.VincularComoPrimeiraOcorrencia(recorrencia, mes);
+        repositorio.AdicionarOcorrencia(despesa);
+        return GravarComPrimeiraAsync(recorrencia, mes, cartao: null, hoje, ct);
+    }
+
+    /// <summary>
+    /// "Repetir todo mês" na compra à vista no <paramref name="cartao"/>: como na receita. A fatura da compra é a
+    /// dela (inclusive um ajuste manual do mês da fatura); a das próximas segue a regra do cartão.
+    /// </summary>
+    public Task<FalhaRepeticao?> CriarComPrimeiraOcorrenciaAsync(Compra compra, Cartao cartao,
+        RegrasDeRepeticao.Regras regras, DateOnly? fim, DateOnly hoje, CancellationToken ct = default)
+    {
+        var recorrencia = NovaAPartirDe(compra.UsuarioId, TipoRecorrencia.CompraCartao, compra.Descricao,
+            compra.CategoriaId, compra.Valor, compra.DataCompra, regras, fim, cartao.Id);
+        var mes = MesDeReferencia.De(compra.DataCompra);
+        compra.VincularComoPrimeiraOcorrencia(recorrencia, mes);
+        repositorio.AdicionarOcorrencia(compra);
+        return GravarComPrimeiraAsync(recorrencia, mes, cartao, hoje, ct);
+    }
+
+    /// <summary>
+    /// Recorrência nascida de um lançamento: dia = dia da <paramref name="data"/> (no dia fixo), início = 1º dia do
+    /// mês da data, fim = "repetir até".
+    /// </summary>
+    private static Recorrencia NovaAPartirDe(string usuarioId, TipoRecorrencia tipo, string descricao, Guid categoriaId,
+        decimal valor, DateOnly data, RegrasDeRepeticao.Regras regras, DateOnly? fim, Guid? cartaoId) =>
+        Recorrencia.Criar(usuarioId, tipo, descricao, categoriaId, valor, regras.Regra,
+            regras.Regra == RegraDoDia.DiaFixo ? data.Day : null, MesDeReferencia.De(data).PrimeiroDia, fim, cartaoId,
+            regras.Referencia);
+
+    private async Task<FalhaRepeticao?> GravarComPrimeiraAsync(Recorrencia recorrencia, MesDeReferencia mesDaPrimeira,
+        Cartao? cartao, DateOnly hoje, CancellationToken ct)
+    {
+        repositorio.Adicionar(recorrencia);
+        // O mês da primeira já tem ocorrência (o próprio lançamento): a geração nunca duplica esse mês.
+        await GerarAsync(recorrencia, new HashSet<MesDeReferencia> { mesDaPrimeira }, hoje, cartao, ct);
+        return await repositorio.SalvarAsync(ct) ? null : new FalhaRepeticao(ErroRepeticao.Conflito);
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Tipo = 'Despesa' | 'CompraCartao' | 'Receita'
 type RegraDoDia = 'DiaFixo' | 'UltimoDiaUtil'
@@ -20,6 +20,8 @@ type Recorrencia = {
   fim: string | null
   cartaoId: string | null
   proximaOcorrencia: string | null
+  /** Só na compra recorrente: vencimento da fatura da próxima ocorrência. */
+  proximaFaturaVencimento: string | null
 }
 type RecorrenciaSalva = Recorrencia & { mesesPulados: string[]; aviso: string | null }
 
@@ -80,7 +82,8 @@ const FORM_VAZIO = {
   mesDeReferencia: 'MesmoMes' as MesDeReferencia, cartaoId: '', inicio: hoje(), fim: '',
 }
 
-export default function Recorrencias() {
+/** <paramref name="destaque"/>: recorrência aberta por "Gerenciar recorrência" (destacada e trazida para a vista). */
+export default function Recorrencias({ destaque = null }: { destaque?: string | null }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [cartoes, setCartoes] = useState<Cartao[]>([])
   const [recorrencias, setRecorrencias] = useState<Recorrencia[]>([])
@@ -104,6 +107,17 @@ export default function Recorrencias() {
       .then(setCartoes)
     buscarRecorrencias().then(setRecorrencias)
   }, [])
+
+  // Vindo de "Gerenciar recorrência": leva o foco (e a rolagem) ao item destacado assim que a lista chega.
+  const focouDestaque = useRef(false)
+  useEffect(() => {
+    if (!destaque || focouDestaque.current) return
+    const item = document.querySelector<HTMLElement>(`[data-recorrencia="${destaque}"]`)
+    if (!item) return
+    focouDestaque.current = true
+    item.scrollIntoView({ block: 'center' })
+    item.focus()
+  }, [destaque, recorrencias])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
     setForm((f) => ({ ...f, [campo]: valor }))
@@ -208,7 +222,8 @@ export default function Recorrencias() {
             <div className="tabela">
               <ul aria-label="Lista de recorrências" className="lista">
                 {recorrencias.map((r) => (
-                  <li key={r.id}>
+                  <li key={r.id} data-recorrencia={r.id} className={r.id === destaque ? 'destacado' : undefined}
+                    tabIndex={r.id === destaque ? -1 : undefined} aria-current={r.id === destaque ? true : undefined}>
                     <span className="item-info">
                       <span className="item-titulo">{r.descricao}</span>
                       <span className="sep">{' · '}</span>
@@ -222,7 +237,10 @@ export default function Recorrencias() {
                       {r.mesDeReferencia && (
                         <>{' · '}<span data-testid="mes-de-referencia">referência: {NOME_DA_REFERENCIA[r.mesDeReferencia]}</span></>
                       )}
-                      {r.cartaoId && <>{' · '}{nomeCartao(r.cartaoId)}</>}
+                      {r.cartaoId && <>{' · '}<span data-testid="cartao-recorrencia">{nomeCartao(r.cartaoId)}</span></>}
+                      {r.tipo === 'CompraCartao' && r.proximaFaturaVencimento && (
+                        <>{' · '}<span data-testid="proxima-fatura">próxima fatura vence em {formatarData(r.proximaFaturaVencimento)}</span></>
+                      )}
                       {' · próxima '}
                       <strong data-testid="proxima-ocorrencia">
                         {r.proximaOcorrencia ? formatarData(r.proximaOcorrencia) : 'nenhuma'}

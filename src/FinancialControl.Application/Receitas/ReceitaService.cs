@@ -1,6 +1,8 @@
 using FinancialControl.Application.Categorias;
+using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
 using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Application.Receitas;
@@ -36,6 +38,9 @@ public enum ErroReceita
     StatusInvalido,
     MesReferenciaInvalido,
 
+    /// <summary>"Repetir todo mês" recusado: o motivo está em <see cref="ResultadoReceita.Repeticao"/>.</summary>
+    Repeticao,
+
     /// <summary>Ocorrência de receita fixa não é excluída sozinha: exclua ou edite a recorrência.</summary>
     OcorrenciaDeRecorrencia,
 }
@@ -47,14 +52,17 @@ public enum ErroReceita
 public sealed record DadosReceita(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Data, string? Status,
     string? MesReferencia = null);
 
-public sealed record ResultadoReceita(Receita? Receita, ErroReceita? Erro)
+/// <param name="Repeticao">Motivo da recusa de "Repetir todo mês" (com <see cref="ErroReceita.Repeticao"/>).</param>
+public sealed record ResultadoReceita(Receita? Receita, ErroReceita? Erro, FalhaRepeticao? Repeticao = null)
 {
     public bool Sucesso => Erro is null;
     public static ResultadoReceita Ok(Receita? receita = null) => new(receita, null);
     public static ResultadoReceita Falha(ErroReceita erro) => new(null, erro);
+    public static ResultadoReceita Falha(FalhaRepeticao falha) => new(null, ErroReceita.Repeticao, falha);
 }
 
-public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositorio categorias)
+public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositorio categorias,
+    RecorrenciaService recorrencias)
 {
     public Task<List<Receita>> ListarAsync(string usuarioId, int? ano = null, int? mes = null,
         CancellationToken ct = default) =>
@@ -63,13 +71,36 @@ public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositor
     public Task<Receita?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default) =>
         repositorio.ObterAsync(id, usuarioId, ct);
 
-    public async Task<ResultadoReceita> CriarAsync(string usuarioId, DadosReceita dados, CancellationToken ct = default)
+    public Task<ResultadoReceita> CriarAsync(string usuarioId, DadosReceita dados, CancellationToken ct = default) =>
+        CriarAsync(usuarioId, dados, DadosRepeticao.Nenhuma, hoje: null, ct);
+
+    /// <summary>
+    /// Cria a receita. Com "Repetir todo mês" (<paramref name="repeticao"/>), ela é a primeira ocorrência de uma
+    /// receita fixa criada na mesma operação (ver <see cref="RegrasDeRepeticao.Validar"/>); o mês de referência dela
+    /// define a regra da recorrência (mesmo mês ou mês seguinte). <paramref name="hoje"/> (data local do usuário) é
+    /// obrigatório quando algum campo de repetição vem preenchido.
+    /// </summary>
+    public async Task<ResultadoReceita> CriarAsync(string usuarioId, DadosReceita dados, DadosRepeticao repeticao,
+        DateOnly? hoje, CancellationToken ct = default)
     {
         if (await ValidarAsync(usuarioId, dados, ct) is { } erro)
             return ResultadoReceita.Falha(erro);
 
         var receita = Receita.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
             dados.Data!.Value, LerStatus(dados.Status, StatusReceita.Prevista), LerMesReferencia(dados.MesReferencia));
+
+        if (repeticao.TemAlgumCampo)
+        {
+            var dia = hoje ?? throw new ArgumentNullException(nameof(hoje), "Hoje é obrigatório para repetir.");
+            var (regras, falha) = RegrasDeRepeticao.Validar(TipoRecorrencia.Receita, repeticao, receita.Data, dia,
+                receita.MesReferencia);
+            if (falha is not null) return ResultadoReceita.Falha(falha);
+            if (await recorrencias.CriarComPrimeiraOcorrenciaAsync(receita, regras!, repeticao.RepetirAte, dia, ct)
+                is { } conflito)
+                return ResultadoReceita.Falha(conflito);
+            return ResultadoReceita.Ok(receita);
+        }
+
         repositorio.Adicionar(receita);
         await repositorio.SalvarAsync(ct);
         return ResultadoReceita.Ok(receita);

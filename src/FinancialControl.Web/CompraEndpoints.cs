@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using FinancialControl.Application.Compras;
+using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Saldos;
 
@@ -38,12 +39,18 @@ public record CompraDto(Guid Id, string Descricao, Guid CategoriaId, decimal Val
 /// Mês da fatura chega como texto para que um valor inválido gere mensagem em português.
 /// Nulo ou vazio: o vencimento é calculado pela data da compra e pelo cartão.
 /// <paramref name="QuantidadeParcelas"/> nulo vale 1 (à vista).
+/// Só no POST: <paramref name="RepetirTodoMes"/> verdadeiro cria uma compra recorrente da qual esta compra (à vista,
+/// com data no mês atual) é a primeira ocorrência; <paramref name="RegraDoDia"/> só aceita "DiaFixo" (ou nulo) e
+/// <paramref name="RepetirAte"/> é o fim opcional.
 /// </summary>
 public record CompraRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? DataCompra, Guid? CartaoId,
-    string? MesFatura, int? QuantidadeParcelas = null)
+    string? MesFatura, int? QuantidadeParcelas = null, bool? RepetirTodoMes = null, string? RegraDoDia = null,
+    DateOnly? RepetirAte = null)
 {
     public DadosCompra ParaDados() =>
         new(Descricao, CategoriaId, Valor, DataCompra, CartaoId, MesFatura, QuantidadeParcelas);
+
+    public DadosRepeticao ParaRepeticao() => new(RepetirTodoMes, RegraDoDia, RepetirAte);
 }
 
 /// <summary>Novo valor de uma parcela (ajuste manual).</summary>
@@ -91,16 +98,17 @@ public static class CompraEndpoints
             CompraService servico, CancellationToken ct) =>
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
-            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), hoje, ct);
+            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), req.ParaRepeticao(), hoje, ct);
             return r.Sucesso
                 ? Results.Created($"/compras/{r.Compra!.Id}", CompraDto.De(r.Compra))
-                : Erro(r.Erro!.Value);
+                : r.Repeticao is { } falha ? RepeticaoEndpoints.Erro(falha, "dataCompra") : Erro(r.Erro!.Value);
         });
 
         grupo.MapPut("/{id:guid}", async (Guid id, CompraRequest req, HttpContext http, ClaimsPrincipal user,
             RelogioDoUsuario relogio, CompraService servico, CancellationToken ct) =>
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            if (req.ParaRepeticao().TemAlgumCampo) return RepeticaoEndpoints.SoNoPost();
             var r = await servico.EditarAsync(id, UsuarioId(user), req.ParaDados(), hoje, ct);
             return r.Sucesso ? Results.Ok(CompraDto.De(r.Compra!)) : Erro(r.Erro!.Value);
         });

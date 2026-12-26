@@ -136,6 +136,23 @@ public class Compra
         return compra;
     }
 
+    /// <summary>
+    /// Liga esta compra nova (criada com "Repetir todo mês") à <paramref name="recorrencia"/> como a ocorrência do
+    /// <paramref name="mes"/>. Só compra à vista no cartão da recorrência; não fica ajustada manualmente.
+    /// </summary>
+    public void VincularComoPrimeiraOcorrencia(Recorrencia recorrencia, MesDeReferencia mes)
+    {
+        if (recorrencia.Tipo != TipoRecorrencia.CompraCartao)
+            throw new InvalidOperationException("Só recorrência de compra no cartão gera compras.");
+        if (!recorrencia.PertenceA(UsuarioId)) throw new ArgumentException("Recorrência de outro usuário.", nameof(recorrencia));
+        if (recorrencia.CartaoId != CartaoId) throw new ArgumentException("Cartão diferente do da recorrência.", nameof(recorrencia));
+        if (QuantidadeParcelas != 1) throw new InvalidOperationException("Só compra à vista pode repetir todo mês.");
+        if (EhOcorrencia) throw new InvalidOperationException("A compra já é ocorrência de uma recorrência.");
+        RecorrenciaId = recorrencia.Id;
+        MesOcorrencia = mes;
+        AjustadaManualmente = false;
+    }
+
     /// <summary>Tira o vínculo com a recorrência: a compra vira um registro normal.</summary>
     public void Desvincular()
     {

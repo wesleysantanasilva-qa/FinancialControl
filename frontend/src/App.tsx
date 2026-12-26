@@ -78,6 +78,8 @@ const SELETOR_FOCAVEL = 'button:not([disabled]), a[href], input:not([disabled]),
 
 function AreaLogada({ usuario, sair }: { usuario: Usuario; sair: () => void }) {
   const [tela, setTela] = useState<Tela>('inicio')
+  // Recorrência a destacar quando a tela de Recorrências é aberta por "Gerenciar recorrência".
+  const [recorrenciaDestacada, setRecorrenciaDestacada] = useState<string | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
   const botaoMenu = useRef<HTMLButtonElement>(null)
   const painel = useRef<HTMLElement>(null)
@@ -132,8 +134,14 @@ function AreaLogada({ usuario, sair }: { usuario: Usuario; sair: () => void }) {
     }
   }, [menuAberto])
 
+  /** "Gerenciar recorrência" nas listas: abre a tela de Recorrências com a recorrência destacada. */
+  function gerenciarRecorrencia(id: string) {
+    setRecorrenciaDestacada(id)
+    setTela('recorrencias')
+  }
+
   const item = (destino: Tela, rotulo: string) => (
-    <button type="button" aria-pressed={tela === destino} onClick={() => { setTela(destino); if (menuAberto) fecharMenu(true) }}>
+    <button type="button" aria-pressed={tela === destino} onClick={() => { setTela(destino); setRecorrenciaDestacada(null); if (menuAberto) fecharMenu(true) }}>
       <Icone nome={destino} />{rotulo}
     </button>
   )
@@ -178,12 +186,12 @@ function AreaLogada({ usuario, sair }: { usuario: Usuario; sair: () => void }) {
         <h1 title={usuario.email}>Olá, {usuario.email}</h1>
         {tela === 'inicio' ? <Saldo />
           : tela === 'categorias' ? <Categorias />
-          : tela === 'receitas' ? <Receitas />
-          : tela === 'despesas' ? <Despesas />
+          : tela === 'receitas' ? <Receitas aoGerenciarRecorrencia={gerenciarRecorrencia} />
+          : tela === 'despesas' ? <Despesas aoGerenciarRecorrencia={gerenciarRecorrencia} />
           : tela === 'cartoes' ? <Cartoes />
-          : tela === 'compras' ? <Compras />
+          : tela === 'compras' ? <Compras aoGerenciarRecorrencia={gerenciarRecorrencia} />
           : tela === 'faturas' ? <Faturas />
-          : tela === 'recorrencias' ? <Recorrencias />
+          : tela === 'recorrencias' ? <Recorrencias destaque={recorrenciaDestacada} />
           : admin ? <Usuarios emailLogado={usuario.email} />
           : <Saldo />}
       </main>

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import CamposRepeticao, { ErroDoCampo } from './Repeticao'
+import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
 type Status = 'Pendente' | 'Atrasada' | 'Paga'
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
@@ -54,14 +56,20 @@ function lerValor(texto: string): number | null {
 
 const FORM_VAZIO = { descricao: '', categoriaId: '', valor: '', vencimento: hoje() }
 
-export default function Despesas() {
+/** Erros da API mostrados junto do campo (os demais vão para o aviso do topo). */
+const CAMPOS_COM_ERRO = ['vencimento', 'repetirAte', 'regraDoDia']
+
+export default function Despesas({ aoGerenciarRecorrencia }: { aoGerenciarRecorrencia?: (id: string) => void }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [despesas, setDespesas] = useState<Despesa[]>([])
   const [mes, setMes] = useState(hoje().slice(0, 7))
   const [form, setForm] = useState(FORM_VAZIO)
+  const [repeticao, setRepeticao] = useState(REPETICAO_VAZIA)
   const [editando, setEditando] = useState<string | null>(null)
   const [pagando, setPagando] = useState<{ id: string; data: string } | null>(null)
   const [erro, setErro] = useState('')
+  const [erroCampo, setErroCampo] = useState<ErroDaApi | null>(null)
+  const erroDe = (campo: string) => (erroCampo?.campo === campo ? erroCampo.mensagem : undefined)
 
   async function carregar() {
     setDespesas(await buscarDespesas(mes))
@@ -83,11 +91,14 @@ export default function Despesas() {
 
   function limpar() {
     setForm({ ...FORM_VAZIO, vencimento: hoje() })
+    setRepeticao(REPETICAO_VAZIA)
+    setErroCampo(null)
     setEditando(null)
   }
 
   async function salvar() {
     setErro('')
+    setErroCampo(null)
     const valor = lerValor(form.valor)
     if (Number.isNaN(valor)) return setErro('Informe um valor numérico.')
 
@@ -97,10 +108,14 @@ export default function Despesas() {
       valor,
       vencimento: form.vencimento || null,
     }
+    // "Repetir todo mês" só existe ao criar.
     const resposta = editando
       ? await api(`/despesas/${editando}`, 'PUT', corpo)
-      : await api('/despesas', 'POST', corpo)
-    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+      : await api('/despesas', 'POST', { ...corpo, ...camposDaRepeticao(repeticao, true) })
+    if (!resposta.ok) {
+      const falha = await lerErro(resposta)
+      return falha.campo && CAMPOS_COM_ERRO.includes(falha.campo) ? setErroCampo(falha) : setErro(falha.mensagem)
+    }
     limpar()
     await carregar()
   }
@@ -132,6 +147,8 @@ export default function Despesas() {
 
   function comecarEdicao(d: Despesa) {
     setErro('')
+    setErroCampo(null)
+    setRepeticao(REPETICAO_VAZIA)
     setEditando(d.id)
     setForm({
       descricao: d.descricao,
@@ -180,6 +197,12 @@ export default function Despesas() {
                     <span className="item-acoes">
                       <button type="button" aria-label={`Editar ${d.descricao}`} onClick={() => comecarEdicao(d)}>Editar</button>{' '}
                       <button type="button" aria-label={`Excluir ${d.descricao}`} onClick={() => excluir(d.id)}>Excluir</button>{' '}
+                      {d.recorrenciaId && aoGerenciarRecorrencia && (
+                        <>
+                          <button type="button" aria-label={`Gerenciar recorrência de ${d.descricao}`}
+                            onClick={() => aoGerenciarRecorrencia(d.recorrenciaId!)}>Gerenciar recorrência</button>{' '}
+                        </>
+                      )}
                       {d.status === 'Paga' ? (
                         <button type="button" aria-label={`Desfazer pagamento de ${d.descricao}`} onClick={() => desfazerPagamento(d.id)}>
                           Desfazer pagamento
@@ -215,7 +238,16 @@ export default function Despesas() {
           </label>
         </p>
         <p><label>Valor (R$) <input inputMode="decimal" value={form.valor} onChange={(e) => alterar('valor', e.target.value)} /></label></p>
-        <p><label>Vencimento <input type="date" value={form.vencimento} onChange={(e) => alterar('vencimento', e.target.value)} /></label></p>
+        <p>
+          <label>Vencimento <input type="date" value={form.vencimento} onChange={(e) => alterar('vencimento', e.target.value)}
+            aria-invalid={erroDe('vencimento') ? true : undefined}
+            aria-describedby={erroDe('vencimento') ? 'erro-despesa-vencimento' : undefined} /></label>
+          <ErroDoCampo id="erro-despesa-vencimento" mensagem={erroDe('vencimento')} />
+        </p>
+        {!editando && (
+          <CamposRepeticao id="repeticao-despesa" valor={repeticao} aoMudar={setRepeticao} data={form.vencimento} comRegra
+            erroAte={erroDe('repetirAte')} erroRegra={erroDe('regraDoDia')} />
+        )}
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar despesa'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>

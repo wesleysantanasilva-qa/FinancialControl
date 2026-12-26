@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import CamposRepeticao, { ErroDoCampo } from './Repeticao'
+import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
 type Status = 'Prevista' | 'Recebida'
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
@@ -50,8 +52,13 @@ async function buscarReceitas(mes: string): Promise<Receita[]> {
   return resposta.ok ? resposta.json() : []
 }
 
+/** Envia também o fuso: com "Repetir todo mês", a API usa o "hoje" do usuário (mês atual). */
 function enviarJson(url: string, method: string, corpo: unknown) {
-  return fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+  return fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Fuso-Horario': FUSO },
+    body: JSON.stringify(corpo),
+  })
 }
 
 /** Aceita vírgula ou ponto como separador decimal. Vazio vira null; texto não numérico, NaN. */
@@ -69,13 +76,19 @@ const FORM_VAZIO = {
   mesReferencia: '',
 }
 
-export default function Receitas() {
+/** Erros da API mostrados junto do campo (os demais vão para o aviso do topo). */
+const CAMPOS_COM_ERRO = ['data', 'mesReferencia', 'repetirAte', 'regraDoDia']
+
+export default function Receitas({ aoGerenciarRecorrencia }: { aoGerenciarRecorrencia?: (id: string) => void }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [receitas, setReceitas] = useState<Receita[]>([])
   const [mes, setMes] = useState(hoje().slice(0, 7))
   const [form, setForm] = useState(FORM_VAZIO)
+  const [repeticao, setRepeticao] = useState(REPETICAO_VAZIA)
   const [editando, setEditando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
+  const [erroCampo, setErroCampo] = useState<ErroDaApi | null>(null)
+  const erroDe = (campo: string) => (erroCampo?.campo === campo ? erroCampo.mensagem : undefined)
 
   // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga do mês
   // atual terminando depois da busca de outro mês) é descartada, para não sobrescrever a lista com outro filtro.
@@ -112,11 +125,14 @@ export default function Receitas() {
 
   function limpar() {
     setForm({ ...FORM_VAZIO, data: hoje() })
+    setRepeticao(REPETICAO_VAZIA)
+    setErroCampo(null)
     setEditando(null)
   }
 
   async function salvar() {
     setErro('')
+    setErroCampo(null)
     const valor = lerValor(form.valor)
     if (Number.isNaN(valor)) return setErro('Informe um valor numérico.')
 
@@ -128,10 +144,14 @@ export default function Receitas() {
       status: form.status,
       mesReferencia: form.mesReferencia || null,
     }
+    // "Repetir todo mês" só existe ao criar; o mês de referência define a regra da recorrência.
     const resposta = editando
       ? await enviarJson(`/receitas/${editando}`, 'PUT', corpo)
-      : await enviarJson('/receitas', 'POST', corpo)
-    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+      : await enviarJson('/receitas', 'POST', { ...corpo, ...camposDaRepeticao(repeticao, true) })
+    if (!resposta.ok) {
+      const falha = await lerErro(resposta)
+      return falha.campo && CAMPOS_COM_ERRO.includes(falha.campo) ? setErroCampo(falha) : setErro(falha.mensagem)
+    }
     limpar()
     await carregar()
   }
@@ -146,6 +166,8 @@ export default function Receitas() {
 
   function comecarEdicao(r: Receita) {
     setErro('')
+    setErroCampo(null)
+    setRepeticao(REPETICAO_VAZIA)
     setEditando(r.id)
     setForm({
       descricao: r.descricao,
@@ -193,6 +215,10 @@ export default function Receitas() {
               <span className="item-acoes">
                 <button type="button" aria-label={`Editar ${r.descricao}`} onClick={() => comecarEdicao(r)}>Editar</button>{' '}
                 <button type="button" aria-label={`Excluir ${r.descricao}`} onClick={() => excluir(r.id)}>Excluir</button>
+                {r.recorrenciaId && aoGerenciarRecorrencia && (
+                  <>{' '}<button type="button" aria-label={`Gerenciar recorrência de ${r.descricao}`}
+                    onClick={() => aoGerenciarRecorrencia(r.recorrenciaId!)}>Gerenciar recorrência</button></>
+                )}
               </span>
             </li>
           ))}
@@ -213,7 +239,11 @@ export default function Receitas() {
           </label>
         </p>
         <p><label>Valor (R$) <input inputMode="decimal" value={form.valor} onChange={(e) => alterar('valor', e.target.value)} /></label></p>
-        <p><label>Data <input type="date" value={form.data} onChange={(e) => alterar('data', e.target.value)} /></label></p>
+        <p>
+          <label>Data <input type="date" value={form.data} onChange={(e) => alterar('data', e.target.value)}
+            aria-invalid={erroDe('data') ? true : undefined} aria-describedby={erroDe('data') ? 'erro-receita-data' : undefined} /></label>
+          <ErroDoCampo id="erro-receita-data" mensagem={erroDe('data')} />
+        </p>
         <p>
           <label>Status{' '}
             <select value={form.status} onChange={(e) => alterar('status', e.target.value as Status)}>
@@ -224,10 +254,23 @@ export default function Receitas() {
         </p>
         <p>
           <label>Mês de referência{' '}
-            <input type="month" value={form.mesReferencia} onChange={(e) => alterar('mesReferencia', e.target.value)} />
+            <input type="month" value={form.mesReferencia} onChange={(e) => alterar('mesReferencia', e.target.value)}
+              aria-invalid={erroDe('mesReferencia') ? true : undefined}
+              aria-describedby={erroDe('mesReferencia') ? 'erro-receita-mes-referencia' : undefined} />
           </label>{' '}
           <small>Opcional. Em branco, vale o mês da data.</small>
+          <ErroDoCampo id="erro-receita-mes-referencia" mensagem={erroDe('mesReferencia')} />
         </p>
+        {!editando && (
+          <CamposRepeticao id="repeticao-receita" valor={repeticao} aoMudar={setRepeticao} data={form.data} comRegra
+            erroAte={erroDe('repetirAte')} erroRegra={erroDe('regraDoDia')} />
+        )}
+        {!editando && repeticao.repetir && (
+          <p><small>
+            Com o mês de referência em branco ou igual ao mês da data, cada receita conta no mesmo mês; no mês seguinte
+            ao da data, conta no mês seguinte.
+          </small></p>
+        )}
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar receita'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>

@@ -7,11 +7,12 @@ namespace FinancialControl.Web;
 
 /// <param name="Numero">Número da parcela.</param>
 /// <param name="TotalParcelas">Total de parcelas da compra (1 = à vista).</param>
+/// <param name="RecorrenciaId">Compra recorrente que gerou a compra (ocorrência); nulo numa compra avulsa.</param>
 public record ParcelaDaFaturaDto(Guid CompraId, string Descricao, int Numero, int TotalParcelas, decimal Valor,
-    DateOnly DataCompra)
+    DateOnly DataCompra, Guid? RecorrenciaId)
 {
     public static ParcelaDaFaturaDto De(ParcelaDaFatura p) => new(p.Compra.Id, p.Compra.Descricao, p.Parcela.Numero,
-        p.Compra.QuantidadeParcelas, p.Parcela.Valor, p.Compra.DataCompra);
+        p.Compra.QuantidadeParcelas, p.Parcela.Valor, p.Compra.DataCompra, p.Compra.RecorrenciaId);
 }
 
 /// <param name="Mes">Mês da fatura (AAAA-MM do vencimento).</param>

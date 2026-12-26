@@ -1,9 +1,11 @@
 using FinancialControl.Application.Cartoes;
 using FinancialControl.Application.Categorias;
 using FinancialControl.Application.Faturas;
+using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
 using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Application.Compras;
@@ -56,6 +58,9 @@ public enum ErroCompra
 
     /// <summary>Ocorrência de recorrência não é excluída sozinha: exclua ou edite a recorrência.</summary>
     OcorrenciaDeRecorrencia,
+
+    /// <summary>"Repetir todo mês" recusado: o motivo está em <see cref="ResultadoCompra.Repeticao"/>.</summary>
+    Repeticao,
 }
 
 /// <summary>
@@ -66,15 +71,17 @@ public enum ErroCompra
 public sealed record DadosCompra(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? DataCompra,
     Guid? CartaoId, string? MesFatura, int? QuantidadeParcelas = null);
 
-public sealed record ResultadoCompra(Compra? Compra, ErroCompra? Erro)
+/// <param name="Repeticao">Motivo da recusa de "Repetir todo mês" (com <see cref="ErroCompra.Repeticao"/>).</param>
+public sealed record ResultadoCompra(Compra? Compra, ErroCompra? Erro, FalhaRepeticao? Repeticao = null)
 {
     public bool Sucesso => Erro is null;
     public static ResultadoCompra Ok(Compra? compra = null) => new(compra, null);
     public static ResultadoCompra Falha(ErroCompra erro) => new(null, erro);
+    public static ResultadoCompra Falha(FalhaRepeticao falha) => new(null, ErroCompra.Repeticao, falha);
 }
 
 public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio categorias, ICartaoRepositorio cartoes,
-    IPagamentoFaturaRepositorio pagamentosDeFatura)
+    IPagamentoFaturaRepositorio pagamentosDeFatura, RecorrenciaService recorrencias)
 {
     public Task<List<Compra>> ListarAsync(string usuarioId, MesDeReferencia? mesFatura = null, Guid? cartaoId = null,
         CancellationToken ct = default) =>
@@ -84,15 +91,42 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         repositorio.ObterAsync(id, usuarioId, ct);
 
     /// <summary>Lança a compra e gera as parcelas. <paramref name="hoje"/> é a data local do usuário.</summary>
-    public async Task<ResultadoCompra> CriarAsync(string usuarioId, DadosCompra dados, DateOnly hoje,
-        CancellationToken ct = default)
+    public Task<ResultadoCompra> CriarAsync(string usuarioId, DadosCompra dados, DateOnly hoje,
+        CancellationToken ct = default) =>
+        CriarAsync(usuarioId, dados, DadosRepeticao.Nenhuma, hoje, ct);
+
+    /// <summary>
+    /// Lança a compra. Com "Repetir todo mês" (<paramref name="repeticao"/>), a compra (só à vista, com data no mês
+    /// atual, dia fixo) é a primeira ocorrência de uma compra recorrente criada na mesma operação (ver
+    /// <see cref="RegrasDeRepeticao.Validar"/>).
+    /// </summary>
+    public async Task<ResultadoCompra> CriarAsync(string usuarioId, DadosCompra dados, DadosRepeticao repeticao,
+        DateOnly hoje, CancellationToken ct = default)
     {
         var v = await ValidarAsync(usuarioId, dados, hoje, atual: null, ct);
         if (v.Erro is { } erro) return ResultadoCompra.Falha(erro);
 
+        RegrasDeRepeticao.Regras? regras = null;
+        if (repeticao.TemAlgumCampo)
+        {
+            var (validas, falha) = RegrasDeRepeticao.Validar(TipoRecorrencia.CompraCartao, repeticao,
+                dados.DataCompra!.Value, hoje, quantidadeParcelas: v.QuantidadeParcelas);
+            if (falha is not null) return ResultadoCompra.Falha(falha);
+            regras = validas;
+        }
+
         var compra = Compra.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
             dados.DataCompra!.Value, v.Cartao!, hoje, v.MesFatura, v.QuantidadeParcelas);
         if (await CaiEmFaturaPagaAsync(compra, ct)) return ResultadoCompra.Falha(ErroCompra.ParcelaEmFaturaPaga);
+
+        if (regras is not null)
+        {
+            if (await recorrencias.CriarComPrimeiraOcorrenciaAsync(compra, v.Cartao!, regras, repeticao.RepetirAte,
+                    hoje, ct) is { } conflito)
+                return ResultadoCompra.Falha(conflito);
+            return ResultadoCompra.Ok(compra);
+        }
+
         repositorio.Adicionar(compra);
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok(compra);

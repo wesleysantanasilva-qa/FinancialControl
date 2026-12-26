@@ -10,6 +10,8 @@ type ParcelaDaFatura = {
   totalParcelas: number
   valor: number
   dataCompra: string
+  /** Compra recorrente que gerou a compra (ocorrência); nulo numa compra avulsa. */
+  recorrenciaId: string | null
 }
 type Fatura = {
   cartaoId: string
@@ -212,6 +214,7 @@ export default function Faturas() {
                       <li key={`${p.compraId}-${p.numero}`}>
                         <span className="item-info">
                           <span className="parcela-numero">{p.descricao}</span>
+                          {p.recorrenciaId && <>{' '}<span className="badge" data-testid="selo-recorrente">Recorrente</span></>}
                           {p.totalParcelas > 1 && <>{' · parcela '}{p.numero}/{p.totalParcelas}</>}
                           {' · comprada em '}{formatarData(p.dataCompra)}
                           {' · '}<span className="item-valor">{moeda.format(p.valor)}</span>
