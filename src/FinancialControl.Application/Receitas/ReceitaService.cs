@@ -1,12 +1,16 @@
 using FinancialControl.Application.Categorias;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Application.Receitas;
 
 public interface IReceitaRepositorio
 {
-    /// <summary>Receitas do usuário, opcionalmente só as do mês informado.</summary>
+    /// <summary>
+    /// Receitas do usuário, opcionalmente só as do mês informado. O mês é o de referência da receita
+    /// ou, sem ele, o mês da data.
+    /// </summary>
     Task<List<Receita>> ListarAsync(string usuarioId, int? ano, int? mes, CancellationToken ct = default);
 
     /// <summary>Uma receita do usuário; nulo se não existir ou for de outro usuário.</summary>
@@ -30,10 +34,15 @@ public enum ErroReceita
     ValorAcimaDoMaximo,
     DataObrigatoria,
     StatusInvalido,
+    MesReferenciaInvalido,
 }
 
-/// <summary>Dados enviados ao criar ou editar uma receita. Status nulo: prevista ao criar, mantido ao editar.</summary>
-public sealed record DadosReceita(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Data, string? Status);
+/// <summary>
+/// Dados enviados ao criar ou editar uma receita. Status nulo: prevista ao criar, mantido ao editar.
+/// Mês de referência (AAAA-MM) nulo ou vazio: sem referência, vale o mês da data (ao editar, remove a referência).
+/// </summary>
+public sealed record DadosReceita(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Data, string? Status,
+    string? MesReferencia = null);
 
 public sealed record ResultadoReceita(Receita? Receita, ErroReceita? Erro)
 {
@@ -57,7 +66,7 @@ public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositor
             return ResultadoReceita.Falha(erro);
 
         var receita = Receita.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
-            dados.Data!.Value, LerStatus(dados.Status, StatusReceita.Prevista));
+            dados.Data!.Value, LerStatus(dados.Status, StatusReceita.Prevista), LerMesReferencia(dados.MesReferencia));
         repositorio.Adicionar(receita);
         await repositorio.SalvarAsync(ct);
         return ResultadoReceita.Ok(receita);
@@ -72,7 +81,7 @@ public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositor
             return ResultadoReceita.Falha(erro);
 
         receita.Alterar(dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value, dados.Data!.Value,
-            LerStatus(dados.Status, receita.Status));
+            LerStatus(dados.Status, receita.Status), LerMesReferencia(dados.MesReferencia));
         await repositorio.SalvarAsync(ct);
         return ResultadoReceita.Ok(receita);
     }
@@ -90,6 +99,10 @@ public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositor
     private static StatusReceita LerStatus(string? texto, StatusReceita padrao) =>
         texto is null ? padrao : Receita.TentarLerStatus(texto, out var status) ? status : padrao;
 
+    /// <summary>Nulo ou só espaços: sem referência. Só chamado depois de <see cref="ValidarAsync"/>.</summary>
+    private static MesDeReferencia? LerMesReferencia(string? texto) =>
+        string.IsNullOrWhiteSpace(texto) ? null : MesDeReferencia.Ler(texto);
+
     private async Task<ErroReceita?> ValidarAsync(string usuarioId, DadosReceita dados,
         CancellationToken ct)
     {
@@ -106,6 +119,8 @@ public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositor
         }
         if (dados.Data is null) return ErroReceita.DataObrigatoria;
         if (dados.Status is not null && !Receita.TentarLerStatus(dados.Status, out _)) return ErroReceita.StatusInvalido;
+        if (!string.IsNullOrWhiteSpace(dados.MesReferencia) && !MesDeReferencia.TentarLer(dados.MesReferencia, out _))
+            return ErroReceita.MesReferenciaInvalido;
 
         // Só vale categoria de receita visível ao usuário (padrão ou dele).
         var categoria = await categorias.ObterVisivelAsync(categoriaId, usuarioId, ct);

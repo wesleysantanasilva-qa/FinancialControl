@@ -1,9 +1,11 @@
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Saldos;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace FinancialControl.Infrastructure;
 
@@ -42,10 +44,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.Property(r => r.Descricao).HasMaxLength(Receita.TamanhoMaximoDescricao).IsRequired();
             b.Property(r => r.Valor).HasPrecision(14, 2);
             b.Property(r => r.Status).IsRequired();
+            // Gravado como texto AAAA-MM; nulo quando a receita vale pelo mês da data.
+            b.Property(r => r.MesReferencia)
+                .HasConversion(new ValueConverter<MesDeReferencia, string>(m => m.ToString(), s => MesDeReferencia.Ler(s)))
+                .HasMaxLength(7)
+                .IsRequired(false);
+            b.Ignore(r => r.MesEfetivo);
             b.HasOne<IdentityUser>().WithMany().HasForeignKey(r => r.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             // A regra "categoria em uso não pode ser excluída" fica no serviço; a FK só garante a integridade.
             b.HasOne<Categoria>().WithMany().HasForeignKey(r => r.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             b.HasIndex(r => new { r.UsuarioId, r.Data });
+            b.HasIndex(r => new { r.UsuarioId, r.MesReferencia });
         });
 
         builder.Entity<Despesa>(b =>

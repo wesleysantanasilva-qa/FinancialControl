@@ -264,4 +264,89 @@ public class SaldoDoMesTests
     [Fact]
     public void Mes_de_uma_data_e_o_do_calendario() =>
         Assert.Equal(Janeiro, MesDeReferencia.De(new DateOnly(2027, 1, 31)));
+
+    [Fact]
+    public void Ler_aceita_AAAA_MM_e_lanca_para_formato_invalido()
+    {
+        Assert.Equal(Janeiro, MesDeReferencia.Ler("2027-01"));
+        Assert.Throws<FormatException>(() => MesDeReferencia.Ler("2027-1"));
+    }
+
+    // ---- Mês de referência das receitas ----
+
+    private static readonly MesDeReferencia Fevereiro = new(2027, 2);
+
+    private static Receita ComReferencia(decimal valor, DateOnly data, StatusReceita status, MesDeReferencia? referencia,
+        string usuario = Usuario) =>
+        Domain.Receitas.Receita.Criar(usuario, "Receita", Categoria, valor, data, status, referencia);
+
+    [Fact]
+    public void Receita_recebida_em_31_01_com_referencia_2027_02_entra_em_fevereiro_e_nao_em_janeiro()
+    {
+        Receita[] receitas = [ComReferencia(5000.00m, new DateOnly(2027, 1, 31), StatusReceita.Recebida, Fevereiro)];
+
+        var fevereiro = Calcular(Fevereiro, receitas);
+        var janeiro = Calcular(Janeiro, receitas);
+
+        Assert.Equal(5000.00m, fevereiro.ReceitasRecebidas);
+        Assert.Equal(5000.00m, fevereiro.SaldoProjetado);
+        Assert.Equal(5000.00m, fevereiro.SaldoRealizado);
+        Assert.Equal(0m, janeiro.TotalReceitas);
+        Assert.Equal(0m, janeiro.SaldoProjetado);
+        Assert.Equal(0m, janeiro.SaldoRealizado);
+    }
+
+    [Fact]
+    public void Receita_de_31_01_sem_referencia_entra_em_janeiro_e_nao_em_fevereiro()
+    {
+        Receita[] receitas = [ComReferencia(5000.00m, new DateOnly(2027, 1, 31), StatusReceita.Recebida, null)];
+
+        Assert.Equal(5000.00m, Calcular(Janeiro, receitas).SaldoRealizado);
+        Assert.Equal(0m, Calcular(Fevereiro, receitas).SaldoRealizado);
+    }
+
+    [Fact]
+    public void Receita_de_31_12_com_referencia_2027_01_entra_em_janeiro_e_nao_em_dezembro()
+    {
+        Receita[] receitas = [ComReferencia(4200.00m, new DateOnly(2026, 12, 31), StatusReceita.Prevista, Janeiro)];
+
+        var janeiro = Calcular(Janeiro, receitas);
+        var dezembro = Calcular(Dezembro, receitas);
+
+        Assert.Equal(4200.00m, janeiro.ReceitasPrevistas);
+        Assert.Equal(4200.00m, janeiro.SaldoProjetado);
+        Assert.Equal(0m, janeiro.SaldoRealizado);
+        Assert.Equal(0m, dezembro.TotalReceitas);
+    }
+
+    [Fact]
+    public void Saldo_de_fevereiro_combina_receitas_por_referencia_e_pela_data()
+    {
+        var saldo = Calcular(Fevereiro,
+            [
+                ComReferencia(5000.00m, new DateOnly(2027, 1, 31), StatusReceita.Recebida, Fevereiro),
+                ComReferencia(1500.00m, new DateOnly(2027, 1, 31), StatusReceita.Prevista, Fevereiro),
+                ComReferencia(250.00m, new DateOnly(2027, 2, 15), StatusReceita.Recebida, null),
+                ComReferencia(999.99m, new DateOnly(2027, 2, 28), StatusReceita.Recebida, new MesDeReferencia(2027, 3)),
+            ],
+            [Pendente(300.00m, new DateOnly(2027, 2, 10))]);
+
+        Assert.Equal(1500.00m, saldo.ReceitasPrevistas);
+        Assert.Equal(5250.00m, saldo.ReceitasRecebidas);   // 5000,00 + 250,00 (a de 28/02 é de março)
+        Assert.Equal(6750.00m, saldo.TotalReceitas);       // 1500,00 + 5250,00
+        Assert.Equal(6450.00m, saldo.SaldoProjetado);      // 6750,00 − 300,00
+        Assert.Equal(5250.00m, saldo.SaldoRealizado);      // 5250,00 − 0
+    }
+
+    [Fact]
+    public void Receita_com_referencia_de_outro_usuario_e_ignorada()
+    {
+        var saldo = Calcular(Fevereiro,
+        [
+            ComReferencia(5000.00m, new DateOnly(2027, 1, 31), StatusReceita.Recebida, Fevereiro, Outro),
+            ComReferencia(1200.00m, new DateOnly(2027, 1, 31), StatusReceita.Recebida, Fevereiro),
+        ]);
+
+        Assert.Equal(1200.00m, saldo.TotalReceitas);
+    }
 }

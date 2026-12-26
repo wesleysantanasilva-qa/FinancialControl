@@ -41,5 +41,9 @@ public readonly record struct MesDeReferencia
         return true;
     }
 
+    /// <summary>Lê o formato AAAA-MM ou lança <see cref="FormatException"/>. Para textos já validados (ex.: banco).</summary>
+    public static MesDeReferencia Ler(string texto) =>
+        TentarLer(texto, out var mes) ? mes : throw new FormatException($"Mês inválido: '{texto}'.");
+
     public override string ToString() => $"{Ano:D4}-{Mes:D2}";
 }

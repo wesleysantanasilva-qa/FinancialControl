@@ -5,15 +5,23 @@ using FinancialControl.Domain.Receitas;
 
 namespace FinancialControl.Web;
 
-public record ReceitaDto(Guid Id, string Descricao, Guid CategoriaId, decimal Valor, DateOnly Data, StatusReceita Status)
+/// <param name="MesReferencia">Mês de referência informado (AAAA-MM) ou nulo.</param>
+/// <param name="MesEfetivo">Mês em que a receita entra na lista e no saldo: o de referência ou o da data.</param>
+public record ReceitaDto(Guid Id, string Descricao, Guid CategoriaId, decimal Valor, DateOnly Data, StatusReceita Status,
+    string? MesReferencia, string MesEfetivo)
 {
-    public static ReceitaDto De(Receita r) => new(r.Id, r.Descricao, r.CategoriaId, r.Valor, r.Data, r.Status);
+    public static ReceitaDto De(Receita r) => new(r.Id, r.Descricao, r.CategoriaId, r.Valor, r.Data, r.Status,
+        r.MesReferencia?.ToString(), r.MesEfetivo.ToString());
 }
 
-/// <summary>Status chega como texto para que um valor desconhecido gere mensagem em português.</summary>
-public record ReceitaRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Data, string? Status)
+/// <summary>
+/// Status e mês de referência chegam como texto para que um valor inválido gere mensagem em português.
+/// Mês de referência nulo ou vazio: vale o mês da data.
+/// </summary>
+public record ReceitaRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Data, string? Status,
+    string? MesReferencia)
 {
-    public DadosReceita ParaDados() => new(Descricao, CategoriaId, Valor, Data, Status);
+    public DadosReceita ParaDados() => new(Descricao, CategoriaId, Valor, Data, Status, MesReferencia);
 }
 
 public static class ReceitaEndpoints
@@ -22,7 +30,7 @@ public static class ReceitaEndpoints
     {
         var grupo = app.MapGroup("/receitas").RequireAuthorization();
 
-        // ?mes=AAAA-MM filtra pelo mês; sem o parâmetro, lista todas.
+        // ?mes=AAAA-MM filtra pelo mês de referência (ou o da data, sem referência); sem o parâmetro, lista todas.
         grupo.MapGet("/", async (string? mes, ClaimsPrincipal user, ReceitaService servico, CancellationToken ct) =>
         {
             int? ano = null, numeroMes = null;
@@ -84,6 +92,7 @@ public static class ReceitaEndpoints
         ErroReceita.ValorAcimaDoMaximo => "O valor está acima do máximo permitido (R$ 999.999.999.999,99).",
         ErroReceita.DataObrigatoria => "Informe a data da receita.",
         ErroReceita.StatusInvalido => "Status inválido: use Prevista ou Recebida.",
+        ErroReceita.MesReferenciaInvalido => "Mês de referência inválido. Use o formato AAAA-MM.",
         _ => "Não foi possível salvar a receita.",
     };
 }

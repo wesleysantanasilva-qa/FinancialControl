@@ -1,3 +1,5 @@
+using FinancialControl.Domain.Saldos;
+
 namespace FinancialControl.Domain.Receitas;
 
 public enum StatusReceita
@@ -29,18 +31,31 @@ public class Receita
 
     public StatusReceita Status { get; private set; }
 
-    /// <summary>Cria a receita. Sem status informado, ela nasce como prevista.</summary>
+    /// <summary>
+    /// Mês a que a receita pertence quando difere do mês da data (ex.: salário de fevereiro pago em 31/01).
+    /// Nulo quando não foi informado.
+    /// </summary>
+    public MesDeReferencia? MesReferencia { get; private set; }
+
+    /// <summary>Mês em que a receita entra na lista e no saldo: o de referência ou, sem ele, o da data.</summary>
+    public MesDeReferencia MesEfetivo => MesReferencia ?? MesDeReferencia.De(Data);
+
+    /// <summary>
+    /// Cria a receita. Sem status informado, ela nasce como prevista; sem mês de referência, vale o mês da data.
+    /// </summary>
     public static Receita Criar(string usuarioId, string descricao, Guid categoriaId, decimal valor, DateOnly data,
-        StatusReceita status = StatusReceita.Prevista)
+        StatusReceita status = StatusReceita.Prevista, MesDeReferencia? mesReferencia = null)
     {
         if (string.IsNullOrWhiteSpace(usuarioId))
             throw new ArgumentException("Usuário obrigatório.", nameof(usuarioId));
         var receita = new Receita { Id = Guid.NewGuid(), UsuarioId = usuarioId };
-        receita.Alterar(descricao, categoriaId, valor, data, status);
+        receita.Alterar(descricao, categoriaId, valor, data, status, mesReferencia);
         return receita;
     }
 
-    public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly data, StatusReceita status)
+    /// <summary>Substitui todos os campos. <paramref name="mesReferencia"/> nulo remove a referência.</summary>
+    public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly data, StatusReceita status,
+        MesDeReferencia? mesReferencia = null)
     {
         if (!DescricaoValida(descricao))
             throw new ArgumentException("A descrição da receita é obrigatória.", nameof(descricao));
@@ -55,6 +70,7 @@ public class Receita
         Valor = valor;
         Data = data;
         Status = status;
+        MesReferencia = mesReferencia;
     }
 
     public bool PertenceA(string usuarioId) => UsuarioId == usuarioId;

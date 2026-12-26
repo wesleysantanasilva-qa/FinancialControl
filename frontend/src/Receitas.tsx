@@ -2,7 +2,18 @@ import { useEffect, useState } from 'react'
 
 type Status = 'Prevista' | 'Recebida'
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
-type Receita = { id: string; descricao: string; categoriaId: string; valor: number; data: string; status: Status }
+type Receita = {
+  id: string
+  descricao: string
+  categoriaId: string
+  valor: number
+  data: string
+  status: Status
+  /** Mês de referência informado (AAAA-MM) ou null. */
+  mesReferencia: string | null
+  /** Mês em que a receita conta: o de referência ou, sem ele, o da data. */
+  mesEfetivo: string
+}
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -15,6 +26,12 @@ function hoje() {
 function formatarData(iso: string) {
   const [ano, mes, dia] = iso.split('-')
   return `${dia}/${mes}/${ano}`
+}
+
+/** "2027-02" → "02/2027". */
+function formatarMes(aaaaMm: string) {
+  const [ano, mes] = aaaaMm.split('-')
+  return `${mes}/${ano}`
 }
 
 async function mensagemDeErro(resposta: Response) {
@@ -37,7 +54,14 @@ function lerValor(texto: string): number | null {
   return limpo === '' ? null : Number(limpo)
 }
 
-const FORM_VAZIO = { descricao: '', categoriaId: '', valor: '', data: hoje(), status: 'Prevista' as Status }
+const FORM_VAZIO = {
+  descricao: '',
+  categoriaId: '',
+  valor: '',
+  data: hoje(),
+  status: 'Prevista' as Status,
+  mesReferencia: '',
+}
 
 export default function Receitas() {
   const [categorias, setCategorias] = useState<Categoria[]>([])
@@ -81,6 +105,7 @@ export default function Receitas() {
       valor,
       data: form.data || null,
       status: form.status,
+      mesReferencia: form.mesReferencia || null,
     }
     const resposta = editando
       ? await enviarJson(`/receitas/${editando}`, 'PUT', corpo)
@@ -107,6 +132,7 @@ export default function Receitas() {
       valor: String(r.valor).replace('.', ','),
       data: r.data,
       status: r.status,
+      mesReferencia: r.mesReferencia ?? '',
     })
   }
 
@@ -136,6 +162,12 @@ export default function Receitas() {
             </select>
           </label>
         </p>
+        <p>
+          <label>Mês de referência{' '}
+            <input type="month" value={form.mesReferencia} onChange={(e) => alterar('mesReferencia', e.target.value)} />
+          </label>{' '}
+          <small>Opcional. Em branco, vale o mês da data.</small>
+        </p>
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar receita'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>
@@ -157,6 +189,7 @@ export default function Receitas() {
               {' · '}{nomeCategoria(r.categoriaId)}
               {' · '}{moeda.format(r.valor)}
               {' · '}{formatarData(r.data)}
+              {' · '}<span>Referência: {formatarMes(r.mesEfetivo)}</span>
               {' · '}{r.status}{' '}
               <button type="button" aria-label={`Editar ${r.descricao}`} onClick={() => comecarEdicao(r)}>Editar</button>{' '}
               <button type="button" aria-label={`Excluir ${r.descricao}`} onClick={() => excluir(r.id)}>Excluir</button>

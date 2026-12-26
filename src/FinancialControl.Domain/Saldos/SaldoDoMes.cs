@@ -5,7 +5,7 @@ namespace FinancialControl.Domain.Saldos;
 
 /// <summary>
 /// Saldo de um mês e os totais que o compõem.
-/// Receitas entram pelo mês da data; despesas, pelo mês do vencimento.
+/// Receitas entram pelo mês de referência, que por padrão é o mês da data; despesas, pelo mês do vencimento.
 /// </summary>
 /// <param name="ReceitasPrevistas">Receitas do mês ainda não recebidas (status Prevista).</param>
 /// <param name="ReceitasRecebidas">Receitas do mês já recebidas.</param>
@@ -44,7 +44,7 @@ public sealed record SaldoDoMes(
 
         foreach (var r in receitas)
         {
-            if (!r.PertenceA(usuarioId) || !mes.Contem(r.Data)) continue;
+            if (!r.PertenceA(usuarioId) || r.MesEfetivo != mes) continue;
             if (r.Status == StatusReceita.Recebida) recebidas += r.Valor;
             else previstas += r.Valor;
         }

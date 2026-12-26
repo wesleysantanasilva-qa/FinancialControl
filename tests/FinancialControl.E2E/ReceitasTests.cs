@@ -147,6 +147,77 @@ public class ReceitasTests : PageTest
         await Expect(Lista.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
     }
 
+    // ---- Mês de referência ----
+
+    private ILocator MesDeReferencia => Page.GetByLabel("Mês de referência");
+    private ILocator FiltroMes => Page.GetByLabel("Mês", new() { Exact = true });
+
+    /// <summary>
+    /// Clica no botão de salvar e espera a tela recarregar a lista. Assim o filtro de mês só muda depois
+    /// que a recarga do mês anterior terminou e não há resposta antiga sobrescrevendo a lista.
+    /// </summary>
+    private async Task SalvarAsync(string botao)
+    {
+        await Page.RunAndWaitForResponseAsync(
+            () => Page.GetByRole(AriaRole.Button, new() { Name = botao }).ClickAsync(),
+            r => r.Request.Method == "GET" && new Uri(r.Url).AbsolutePath == "/receitas");
+        await Expect(Alerta).ToHaveCountAsync(0);
+        await Expect(MesDeReferencia).ToHaveValueAsync("");
+    }
+
+    [Fact]
+    public async Task Campo_mes_de_referencia_vem_vazio_e_sem_ele_a_lista_mostra_o_mes_da_data()
+    {
+        await Expect(MesDeReferencia).ToHaveValueAsync("");
+
+        await PreencherAsync("Salário de janeiro", "Salário", "5000", "2027-01-31", "Recebida");
+        await SalvarAsync("Adicionar receita");
+        await FiltroMes.FillAsync("2027-01");
+
+        var item = Item("Salário de janeiro");
+        await Expect(item).ToContainTextAsync("31/01/2027");
+        await Expect(item).ToContainTextAsync("Referência: 01/2027");
+        await Expect(MesDeReferencia).ToHaveValueAsync("");
+        await FiltroMes.FillAsync("2027-02");
+        await Expect(Item("Salário de janeiro")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Receita_de_31_01_com_referencia_2027_02_aparece_em_fevereiro_e_nao_em_janeiro()
+    {
+        await PreencherAsync("Salário de fevereiro", "Salário", "5000", "2027-01-31", "Recebida");
+        await MesDeReferencia.FillAsync("2027-02");
+        await SalvarAsync("Adicionar receita");
+
+        await FiltroMes.FillAsync("2027-02");
+        var item = Item("Salário de fevereiro");
+        await Expect(item).ToContainTextAsync("31/01/2027");
+        await Expect(item).ToContainTextAsync("Referência: 02/2027");
+
+        await FiltroMes.FillAsync("2027-01");
+        await Expect(Item("Salário de fevereiro")).ToHaveCountAsync(0);
+        await Expect(Page.GetByText("Nenhuma receita neste mês.")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task Editar_mostra_o_mes_de_referencia_e_limpar_o_campo_volta_ao_mes_da_data()
+    {
+        await PreencherAsync("Salário de janeiro", "Salário", "4200", "2026-12-31");
+        await MesDeReferencia.FillAsync("2027-01");
+        await SalvarAsync("Adicionar receita");
+        await FiltroMes.FillAsync("2027-01");
+        await Expect(Item("Salário de janeiro")).ToContainTextAsync("Referência: 01/2027");
+
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Editar Salário de janeiro" }).ClickAsync();
+        await Expect(MesDeReferencia).ToHaveValueAsync("2027-01");
+        await MesDeReferencia.FillAsync("");
+        await SalvarAsync("Salvar alterações");
+
+        await Expect(Item("Salário de janeiro")).ToHaveCountAsync(0);
+        await FiltroMes.FillAsync("2026-12");
+        await Expect(Item("Salário de janeiro")).ToContainTextAsync("Referência: 12/2026");
+    }
+
     [Fact]
     public async Task Categoria_em_uso_nao_pode_ser_excluida()
     {

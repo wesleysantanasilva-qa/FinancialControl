@@ -175,6 +175,10 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("MesReferencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -191,6 +195,8 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasIndex("CategoriaId");
 
                     b.HasIndex("UsuarioId", "Data");
+
+                    b.HasIndex("UsuarioId", "MesReferencia");
 
                     b.ToTable("Receitas", (string)null);
                 });
