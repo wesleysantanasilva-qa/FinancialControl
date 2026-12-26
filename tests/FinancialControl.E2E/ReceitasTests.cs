@@ -145,13 +145,6 @@ public class ReceitasTests : PageTest
         await Expect(Lista.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
     }
 
-    /// <summary>A lista do mês atual (/receitas?mes=AAAA-MM do mês atual), a da carga inicial da tela.</summary>
-    private static bool ListaDoMesAtual(string url)
-    {
-        var uri = new Uri(url);
-        return uri.AbsolutePath == "/receitas" && uri.Query == $"?mes={MesAtual}";
-    }
-
     [Fact]
     public async Task Resposta_atrasada_da_lista_do_mes_atual_nao_sobrescreve_a_lista_de_outro_mes()
     {
@@ -165,23 +158,18 @@ public class ReceitasTests : PageTest
             });
             Assert.True(receita.Ok, await receita.TextAsync());
         }
-        // A carga do mês atual só responde 1,5 s depois: chega depois da busca do mês passado.
-        await Page.RouteAsync(ListaDoMesAtual, async rota =>
-        {
-            await Task.Delay(1500);
-            await rota.ContinueAsync();
-        });
-        var cargaDoMesAtual = Page.WaitForResponseAsync(r => ListaDoMesAtual(r.Url));
+        // A carga do mês atual (/receitas?mes=AAAA-MM do mês atual) fica segurada até a busca do mês passado responder.
+        var cargaDoMesAtual = await RotaSegurada.SegurarAsync(Page, new($@"/receitas\?mes={MesAtual}$"));
 
-        // Reabre a tela (carga do mês atual, atrasada) e troca logo para o mês passado.
+        // Reabre a tela (carga do mês atual, segurada) e troca logo para o mês passado.
         await Page.GetByRole(AriaRole.Button, new() { Name = "Início", Exact = true }).ClickAsync();
         await AbrirReceitasAsync();
+        await cargaDoMesAtual.Chegou;
         await Page.GetByLabel("Mês", new() { Exact = true }).FillAsync(mesPassado.ToString("yyyy-MM"));
         await Expect(Item("Do mês passado")).ToBeVisibleAsync();
-        await cargaDoMesAtual;
-        await Page.WaitForTimeoutAsync(300); // tempo para a tela aplicar (ou descartar) a resposta antiga
+        await cargaDoMesAtual.LiberarAsync();
 
-        // A resposta antiga chegou, mas a lista continua sendo a do mês passado.
+        // A carga antiga terminou (cancelada ou respondida), mas a lista continua sendo a do mês passado.
         await Expect(Item("Do mês passado")).ToBeVisibleAsync();
         await Expect(Item("Deste mês")).ToHaveCountAsync(0);
     }
