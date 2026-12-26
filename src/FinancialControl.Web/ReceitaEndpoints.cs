@@ -7,11 +7,13 @@ namespace FinancialControl.Web;
 
 /// <param name="MesReferencia">Mês de referência informado (AAAA-MM) ou nulo.</param>
 /// <param name="MesEfetivo">Mês em que a receita entra na lista e no saldo: o de referência ou o da data.</param>
+/// <param name="RecorrenciaId">Receita fixa que gerou a receita (ocorrência); nulo numa receita avulsa.</param>
+/// <param name="AjustadaManualmente">Ocorrência editada à mão: preservada quando a recorrência é editada.</param>
 public record ReceitaDto(Guid Id, string Descricao, Guid CategoriaId, decimal Valor, DateOnly Data, StatusReceita Status,
-    string? MesReferencia, string MesEfetivo)
+    string? MesReferencia, string MesEfetivo, Guid? RecorrenciaId, bool AjustadaManualmente)
 {
     public static ReceitaDto De(Receita r) => new(r.Id, r.Descricao, r.CategoriaId, r.Valor, r.Data, r.Status,
-        r.MesReferencia?.ToString(), r.MesEfetivo.ToString());
+        r.MesReferencia?.ToString(), r.MesEfetivo.ToString(), r.RecorrenciaId, r.AjustadaManualmente);
 }
 
 /// <summary>
@@ -31,7 +33,8 @@ public static class ReceitaEndpoints
         var grupo = app.MapGroup("/receitas").RequireAuthorization();
 
         // ?mes=AAAA-MM filtra pelo mês de referência (ou o da data, sem referência); sem o parâmetro, lista todas.
-        grupo.MapGet("/", async (string? mes, ClaimsPrincipal user, ReceitaService servico, CancellationToken ct) =>
+        grupo.MapGet("/", async (string? mes, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
+            ReceitaService servico, CancellationToken ct) =>
         {
             int? ano = null, numeroMes = null;
             if (!string.IsNullOrWhiteSpace(mes))
@@ -42,6 +45,8 @@ public static class ReceitaEndpoints
                 (ano, numeroMes) = (inicio.Year, inicio.Month);
             }
 
+            // Receitas fixas: garante as ocorrências da janela antes de listar (idempotente).
+            await RecorrenciaEndpoints.GarantirOcorrenciasAsync(http, user, relogio, ct);
             var receitas = await servico.ListarAsync(UsuarioId(user), ano, numeroMes, ct);
             return Results.Ok(receitas.Select(ReceitaDto.De));
         });
@@ -77,6 +82,7 @@ public static class ReceitaEndpoints
     private static IResult Erro(ErroReceita erro) => erro switch
     {
         ErroReceita.NaoEncontrada => Results.Problem("Receita não encontrada.", statusCode: 404),
+        ErroReceita.OcorrenciaDeRecorrencia => Results.Problem(DespesaEndpoints.OcorrenciaDeRecorrencia, statusCode: 409),
         _ => Results.Problem(Mensagem(erro), statusCode: 400),
     };
 

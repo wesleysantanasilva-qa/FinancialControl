@@ -1,6 +1,7 @@
 using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Despesas;
+using FinancialControl.Domain.Receitas;
 using FinancialControl.Domain.Recorrencias;
 using FinancialControl.Domain.Saldos;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,9 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
     public Task<List<Compra>> ComprasDaAsync(Guid recorrenciaId, CancellationToken ct = default) =>
         db.Compras.Where(c => c.RecorrenciaId == recorrenciaId).Include(c => c.Parcelas).AsSplitQuery().ToListAsync(ct);
 
+    public Task<List<Receita>> ReceitasDaAsync(Guid recorrenciaId, CancellationToken ct = default) =>
+        db.Receitas.Where(r => r.RecorrenciaId == recorrenciaId).ToListAsync(ct);
+
     public async Task<Dictionary<Guid, HashSet<MesDeReferencia>>> MesesGeradosAsync(string usuarioId,
         CancellationToken ct = default)
     {
@@ -35,7 +39,11 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
             .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null)
             .Select(c => new { c.RecorrenciaId, c.MesOcorrencia })
             .ToListAsync(ct);
-        return despesas.Concat(compras)
+        var receitas = await db.Receitas
+            .Where(r => r.UsuarioId == usuarioId && r.RecorrenciaId != null)
+            .Select(r => new { r.RecorrenciaId, r.MesOcorrencia })
+            .ToListAsync(ct);
+        return despesas.Concat(compras).Concat(receitas)
             .Where(o => o.RecorrenciaId is not null && o.MesOcorrencia is not null)
             .GroupBy(o => o.RecorrenciaId!.Value)
             .ToDictionary(g => g.Key, g => g.Select(o => o.MesOcorrencia!.Value).ToHashSet());
@@ -52,6 +60,10 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
     public void RemoverOcorrencia(Despesa despesa) => db.Despesas.Remove(despesa);
 
     public void RemoverOcorrencia(Compra compra) => db.Compras.Remove(compra);
+
+    public void AdicionarOcorrencia(Receita receita) => db.Receitas.Add(receita);
+
+    public void RemoverOcorrencia(Receita receita) => db.Receitas.Remove(receita);
 
     public async Task<bool> SalvarAsync(CancellationToken ct = default)
     {

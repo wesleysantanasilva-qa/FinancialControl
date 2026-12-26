@@ -346,6 +346,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AjustadaManualmente")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("CategoriaId")
                         .HasColumnType("uuid");
 
@@ -357,9 +360,16 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("MesOcorrencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.Property<string>("MesReferencia")
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
+
+                    b.Property<Guid?>("RecorrenciaId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -375,6 +385,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CategoriaId");
+
+                    b.HasIndex("RecorrenciaId", "MesOcorrencia")
+                        .IsUnique();
 
                     b.HasIndex("UsuarioId", "Data");
 
@@ -399,7 +412,7 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
-                    b.Property<int>("DiaDoMes")
+                    b.Property<int?>("DiaDoMes")
                         .HasColumnType("integer");
 
                     b.Property<DateOnly?>("Fim")
@@ -407,6 +420,12 @@ namespace FinancialControl.Infrastructure.Migrations
 
                     b.Property<DateOnly>("Inicio")
                         .HasColumnType("date");
+
+                    b.Property<int>("ReferenciaDaReceita")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RegraDoDia")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Tipo")
                         .HasColumnType("integer");
@@ -429,9 +448,11 @@ namespace FinancialControl.Infrastructure.Migrations
 
                     b.ToTable("Recorrencias", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Recorrencias_DiaDoMes", "\"DiaDoMes\" BETWEEN 1 AND 31");
+                            t.HasCheckConstraint("CK_Recorrencias_DiaDoMes", "(\"RegraDoDia\" = 1 AND \"DiaDoMes\" IS NOT NULL AND \"DiaDoMes\" BETWEEN 1 AND 31) OR (\"RegraDoDia\" = 2 AND \"DiaDoMes\" IS NULL)");
 
                             t.HasCheckConstraint("CK_Recorrencias_Fim", "\"Fim\" IS NULL OR \"Fim\" >= \"Inicio\"");
+
+                            t.HasCheckConstraint("CK_Recorrencias_ReferenciaDaReceita", "\"ReferenciaDaReceita\" = 1 OR (\"ReferenciaDaReceita\" = 2 AND \"Tipo\" = 3)");
 
                             t.HasCheckConstraint("CK_Recorrencias_Valor", "\"Valor\" >= 0.01");
                         });
@@ -743,6 +764,11 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasForeignKey("CategoriaId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.HasOne("FinancialControl.Domain.Recorrencias.Recorrencia", null)
+                        .WithMany()
+                        .HasForeignKey("RecorrenciaId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
                         .WithMany()

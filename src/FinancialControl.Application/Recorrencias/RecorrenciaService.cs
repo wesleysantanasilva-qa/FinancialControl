@@ -25,15 +25,20 @@ public interface IRecorrenciaRepositorio
     /// <summary>Compras geradas pela recorrência (ocorrências ainda vinculadas), com as parcelas.</summary>
     Task<List<Compra>> ComprasDaAsync(Guid recorrenciaId, CancellationToken ct = default);
 
-    /// <summary>Meses que já têm ocorrência, por recorrência do usuário (despesas e compras).</summary>
+    /// <summary>Receitas geradas pela recorrência (ocorrências ainda vinculadas).</summary>
+    Task<List<Receita>> ReceitasDaAsync(Guid recorrenciaId, CancellationToken ct = default);
+
+    /// <summary>Meses que já têm ocorrência, por recorrência do usuário (despesas, compras e receitas).</summary>
     Task<Dictionary<Guid, HashSet<MesDeReferencia>>> MesesGeradosAsync(string usuarioId, CancellationToken ct = default);
 
     void Adicionar(Recorrencia recorrencia);
     void Remover(Recorrencia recorrencia);
     void AdicionarOcorrencia(Despesa despesa);
     void AdicionarOcorrencia(Compra compra);
+    void AdicionarOcorrencia(Receita receita);
     void RemoverOcorrencia(Despesa despesa);
     void RemoverOcorrencia(Compra compra);
+    void RemoverOcorrencia(Receita receita);
 
     /// <summary>
     /// Salva. Falso se outra requisição gravou ao mesmo tempo a ocorrência de um mesmo mês (índice único
@@ -47,14 +52,22 @@ public enum ErroRecorrencia
     NaoEncontrada,
     TipoObrigatorio,
     TipoInvalido,
-
-    /// <summary>Receita fixa fica para a US11 parte 2.</summary>
-    TipoNaoDisponivel,
     TipoNaoPodeMudar,
     DescricaoVazia,
     DescricaoLonga,
     CategoriaObrigatoria,
     CategoriaInvalida,
+
+    /// <summary>Receita fixa com categoria que não é de receita (ou não é visível ao usuário).</summary>
+    CategoriaDeReceitaInvalida,
+    RegraDoDiaInvalida,
+
+    /// <summary>"Último dia útil" com o dia do mês informado: o dia não se aplica e é recusado.</summary>
+    DiaNaoSeAplica,
+    MesDeReferenciaInvalido,
+
+    /// <summary>Mês de referência enviado numa despesa fixa ou compra recorrente.</summary>
+    MesDeReferenciaSoParaReceita,
     ValorObrigatorio,
     ValorNaoPositivo,
     ValorComMaisDeDuasCasas,
@@ -74,11 +87,14 @@ public enum ErroRecorrencia
 }
 
 /// <summary>
-/// Dados enviados ao criar ou editar uma recorrência. <see cref="Tipo"/> é "Despesa" ou "CompraCartao".
-/// <see cref="CartaoId"/> só vale para compra no cartão (é ignorado na despesa fixa).
+/// Dados enviados ao criar ou editar uma recorrência. <see cref="Tipo"/> é "Despesa", "CompraCartao" ou "Receita".
+/// <see cref="CartaoId"/> só vale para compra no cartão (é ignorado nos outros tipos).
+/// <see cref="RegraDoDia"/>: "DiaFixo" (padrão, quando nulo) ou "UltimoDiaUtil"; no último dia útil,
+/// <see cref="DiaDoMes"/> deve ficar nulo. <see cref="MesDeReferencia"/>: "MesmoMes" (padrão, quando nulo) ou
+/// "MesSeguinte", só na receita fixa (nos outros tipos, qualquer valor é recusado).
 /// </summary>
 public sealed record DadosRecorrencia(string? Tipo, string? Descricao, Guid? CategoriaId, decimal? Valor, int? DiaDoMes,
-    DateOnly? Inicio, DateOnly? Fim, Guid? CartaoId);
+    DateOnly? Inicio, DateOnly? Fim, Guid? CartaoId, string? RegraDoDia = null, string? MesDeReferencia = null);
 
 /// <param name="MesesPulados">
 /// Meses (AAAA-MM da ocorrência) de compras recorrentes que não foram geradas porque cairiam numa fatura já paga.
@@ -120,7 +136,7 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         if (v.Erro is { } erro) return ResultadoRecorrencia.Falha(erro);
 
         var recorrencia = Recorrencia.Criar(usuarioId, v.Tipo, dados.Descricao!, dados.CategoriaId!.Value,
-            dados.Valor!.Value, dados.DiaDoMes!.Value, dados.Inicio!.Value, dados.Fim, v.Cartao?.Id);
+            dados.Valor!.Value, v.Regra, dados.DiaDoMes, dados.Inicio!.Value, dados.Fim, v.Cartao?.Id, v.Referencia);
         repositorio.Adicionar(recorrencia);
         var geracao = await GerarAsync(recorrencia, new HashSet<MesDeReferencia>(), hoje, v.Cartao, ct);
         if (!await repositorio.SalvarAsync(ct)) return ResultadoRecorrencia.Falha(ErroRecorrencia.Conflito);
@@ -130,7 +146,8 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
     /// <summary>
     /// Edita a recorrência. Tipo e início não mudam. As ocorrências FUTURAS (data depois de
     /// <paramref name="hoje"/>) são removidas e geradas de novo com os dados novos, menos as ajustadas à mão,
-    /// as de fatura paga (parcela travada) e as despesas já pagas. As de hoje e do passado não mudam.
+    /// as de fatura paga (parcela travada), as despesas já pagas e as receitas já recebidas. As de hoje e do passado
+    /// não mudam. A regra do dia e o mês de referência novos também só valem para essas futuras regeradas.
     /// </summary>
     public async Task<ResultadoRecorrencia> EditarAsync(Guid id, string usuarioId, DadosRecorrencia dados,
         DateOnly hoje, CancellationToken ct = default)
@@ -141,8 +158,8 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         var v = await ValidarAsync(usuarioId, dados, hoje, atual: recorrencia, ct);
         if (v.Erro is { } erro) return ResultadoRecorrencia.Falha(erro);
 
-        recorrencia.Alterar(dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value, dados.DiaDoMes!.Value,
-            dados.Fim, v.Cartao?.Id);
+        recorrencia.Alterar(dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value, v.Regra, dados.DiaDoMes,
+            dados.Fim, v.Cartao?.Id, v.Referencia);
 
         var mantidos = new HashSet<MesDeReferencia>();
         foreach (var despesa in await repositorio.DespesasDaAsync(recorrencia.Id, ct))
@@ -156,6 +173,12 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
             if (compra.DataCompra > hoje && !compra.AjustadaManualmente && !compra.TemParcelaTravada)
                 repositorio.RemoverOcorrencia(compra);
             else if (compra.MesOcorrencia is { } mes) mantidos.Add(mes);
+        }
+        foreach (var receita in await repositorio.ReceitasDaAsync(recorrencia.Id, ct))
+        {
+            if (receita.Data > hoje && !receita.AjustadaManualmente && !Preservada(receita))
+                repositorio.RemoverOcorrencia(receita);
+            else if (receita.MesOcorrencia is { } mes) mantidos.Add(mes);
         }
 
         // Se o novo dia já passou neste mês, a futura removida não é substituída: a próxima é a do mês seguinte.
@@ -184,6 +207,11 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         {
             if (compra.DataCompra > hoje && !compra.TemParcelaTravada) repositorio.RemoverOcorrencia(compra);
             else compra.Desvincular();
+        }
+        foreach (var receita in await repositorio.ReceitasDaAsync(recorrencia.Id, ct))
+        {
+            if (receita.Data > hoje && !Preservada(receita)) repositorio.RemoverOcorrencia(receita);
+            else receita.Desvincular();
         }
 
         repositorio.Remover(recorrencia);
@@ -220,6 +248,9 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
 
     /// <summary>Despesa paga não é apagada nem regerada pela recorrência: seria perder o pagamento.</summary>
     private static bool Preservada(Despesa despesa) => despesa.Status == StatusDespesa.Paga;
+
+    /// <summary>Receita recebida não é apagada nem regerada pela recorrência: seria perder o recebimento.</summary>
+    private static bool Preservada(Receita receita) => receita.Status == StatusReceita.Recebida;
 
     private sealed record Geracao(int Criadas, List<MesDeReferencia> Pulados);
 
@@ -259,12 +290,17 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
                     repositorio.AdicionarOcorrencia(compra);
                     criadas++;
                     break;
+                case TipoRecorrencia.Receita:
+                    repositorio.AdicionarOcorrencia(Receita.CriarOcorrencia(recorrencia, mes, data));
+                    criadas++;
+                    break;
             }
         }
         return new(criadas, pulados);
     }
 
-    private sealed record Validacao(ErroRecorrencia? Erro, TipoRecorrencia Tipo = default, Cartao? Cartao = null);
+    private sealed record Validacao(ErroRecorrencia? Erro, TipoRecorrencia Tipo = default, Cartao? Cartao = null,
+        RegraDoDia Regra = RegraDoDia.DiaFixo, ReferenciaDaReceita Referencia = ReferenciaDaReceita.MesmoMes);
 
     public static bool TentarLerTipo(string? texto, out TipoRecorrencia tipo)
     {
@@ -281,7 +317,6 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         if (string.IsNullOrWhiteSpace(dados.Tipo)) return new(ErroRecorrencia.TipoObrigatorio);
         if (!TentarLerTipo(dados.Tipo, out var tipo)) return new(ErroRecorrencia.TipoInvalido);
         if (atual is not null && tipo != atual.Tipo) return new(ErroRecorrencia.TipoNaoPodeMudar);
-        if (tipo == TipoRecorrencia.Receita) return new(ErroRecorrencia.TipoNaoDisponivel);
 
         if (!Recorrencia.DescricaoValida(dados.Descricao)) return new(ErroRecorrencia.DescricaoVazia);
         if (!Recorrencia.DescricaoCabe(dados.Descricao!)) return new(ErroRecorrencia.DescricaoLonga);
@@ -294,8 +329,26 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
             case ErroValor.MaisDeDuasCasas: return new(ErroRecorrencia.ValorComMaisDeDuasCasas);
             case ErroValor.AcimaDoMaximo: return new(ErroRecorrencia.ValorAcimaDoMaximo);
         }
-        if (dados.DiaDoMes is not { } dia) return new(ErroRecorrencia.DiaObrigatorio);
-        if (!Recorrencia.DiaValido(dia)) return new(ErroRecorrencia.DiaInvalido);
+
+        // Regra do dia: sem o campo, dia fixo. No último dia útil, o dia do mês não se aplica e é recusado.
+        var regra = RegraDoDia.DiaFixo;
+        if (dados.RegraDoDia is not null && !Recorrencia.TentarLerRegra(dados.RegraDoDia, out regra))
+            return new(ErroRecorrencia.RegraDoDiaInvalida);
+        if (regra == RegraDoDia.DiaFixo)
+        {
+            if (dados.DiaDoMes is not { } dia) return new(ErroRecorrencia.DiaObrigatorio);
+            if (!Recorrencia.DiaValido(dia)) return new(ErroRecorrencia.DiaInvalido);
+        }
+        else if (dados.DiaDoMes is not null) return new(ErroRecorrencia.DiaNaoSeAplica);
+
+        // Mês de referência: só na receita fixa; sem o campo, o mesmo mês da data.
+        var referencia = ReferenciaDaReceita.MesmoMes;
+        if (dados.MesDeReferencia is not null)
+        {
+            if (tipo != TipoRecorrencia.Receita) return new(ErroRecorrencia.MesDeReferenciaSoParaReceita);
+            if (!Recorrencia.TentarLerReferencia(dados.MesDeReferencia, out referencia))
+                return new(ErroRecorrencia.MesDeReferenciaInvalido);
+        }
 
         if (dados.Inicio is not { } inicio) return new(ErroRecorrencia.InicioObrigatorio);
         if (atual is not null)
@@ -316,10 +369,16 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
             if (!cartao.Ativo) return new(ErroRecorrencia.CartaoInativo);
         }
 
-        // Só vale categoria de despesa visível ao usuário (padrão ou dele).
+        // Só vale categoria visível ao usuário (padrão ou dele): de receita na receita fixa, de despesa nos outros.
         var categoria = await categorias.ObterVisivelAsync(categoriaId, usuarioId, ct);
-        if (categoria is null || categoria.Tipo != TipoCategoria.Despesa) return new(ErroRecorrencia.CategoriaInvalida);
+        if (tipo == TipoRecorrencia.Receita)
+        {
+            if (categoria is null || categoria.Tipo != TipoCategoria.Receita)
+                return new(ErroRecorrencia.CategoriaDeReceitaInvalida);
+        }
+        else if (categoria is null || categoria.Tipo != TipoCategoria.Despesa)
+            return new(ErroRecorrencia.CategoriaInvalida);
 
-        return new(null, tipo, cartao);
+        return new(null, tipo, cartao, regra, referencia);
     }
 }

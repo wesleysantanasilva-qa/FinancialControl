@@ -35,6 +35,9 @@ public enum ErroReceita
     DataObrigatoria,
     StatusInvalido,
     MesReferenciaInvalido,
+
+    /// <summary>Ocorrência de receita fixa não é excluída sozinha: exclua ou edite a recorrência.</summary>
+    OcorrenciaDeRecorrencia,
 }
 
 /// <summary>
@@ -90,6 +93,7 @@ public class ReceitaService(IReceitaRepositorio repositorio, ICategoriaRepositor
     {
         var receita = await repositorio.ObterAsync(id, usuarioId, ct);
         if (receita is null) return ResultadoReceita.Falha(ErroReceita.NaoEncontrada);
+        if (receita.EhOcorrencia) return ResultadoReceita.Falha(ErroReceita.OcorrenciaDeRecorrencia);
 
         repositorio.Remover(receita);
         await repositorio.SalvarAsync(ct);

@@ -637,10 +637,11 @@ public class RecorrenciasTests : IClassFixture<ApiComRelogioFixo>
         { CorpoDespesa(descricao: new string('x', 201)), "A descrição deve ter no máximo 200 caracteres." },
         { CorpoDespesa(categoriaId: Salario), "Categoria inválida: escolha uma categoria de despesa." },
         { CorpoDespesa(categoriaId: Guid.NewGuid()), "Categoria inválida: escolha uma categoria de despesa." },
-        { CorpoDespesa(tipo: null), "Informe o tipo da recorrência: Despesa ou CompraCartao." },
-        { CorpoDespesa(tipo: "Mensal"), "Tipo inválido. Use Despesa ou CompraCartao." },
-        { CorpoDespesa(tipo: "2"), "Tipo inválido. Use Despesa ou CompraCartao." },
-        { CorpoDespesa(tipo: "Receita", categoriaId: Salario), "Receita fixa ainda não está disponível." },
+        { CorpoDespesa(tipo: null), "Informe o tipo da recorrência: Despesa, CompraCartao ou Receita." },
+        { CorpoDespesa(tipo: "Mensal"), "Tipo inválido. Use Despesa, CompraCartao ou Receita." },
+        { CorpoDespesa(tipo: "2"), "Tipo inválido. Use Despesa, CompraCartao ou Receita." },
+        // Receita fixa passou a ser aceita (US11 parte 2), mas só com categoria de receita.
+        { CorpoDespesa(tipo: "Receita", categoriaId: Moradia), "Categoria inválida: escolha uma categoria de receita." },
     };
 
     [Theory]

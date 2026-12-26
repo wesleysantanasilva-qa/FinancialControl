@@ -13,7 +13,13 @@ type Receita = {
   mesReferencia: string | null
   /** Mês em que a receita conta: o de referência ou, sem ele, o da data. */
   mesEfetivo: string
+  /** Receita fixa que gerou a receita (ocorrência); null numa receita avulsa. */
+  recorrenciaId: string | null
+  ajustadaManualmente: boolean
 }
+
+/** Fuso do navegador: a API usa para saber o "hoje" do usuário ao garantir as ocorrências das receitas fixas. */
+const FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -40,7 +46,7 @@ async function mensagemDeErro(resposta: Response) {
 }
 
 async function buscarReceitas(mes: string): Promise<Receita[]> {
-  const resposta = await fetch(mes ? `/receitas?mes=${mes}` : '/receitas')
+  const resposta = await fetch(mes ? `/receitas?mes=${mes}` : '/receitas', { headers: { 'X-Fuso-Horario': FUSO } })
   return resposta.ok ? resposta.json() : []
 }
 
@@ -162,6 +168,7 @@ export default function Receitas() {
             <li key={r.id}>
               <span className="item-info">
                 <span className="item-titulo">{r.descricao}</span>
+                {r.recorrenciaId && <>{' '}<span className="badge" data-testid="selo-recorrente">Recorrente</span></>}
                 <span className="sep">{' · '}</span>{nomeCategoria(r.categoriaId)}
                 {' · '}<span className="item-valor">{moeda.format(r.valor)}</span>
                 {' · '}{formatarData(r.data)}

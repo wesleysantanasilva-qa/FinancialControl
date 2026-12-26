@@ -1,3 +1,4 @@
+using FinancialControl.Domain.Recorrencias;
 using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Domain.Receitas;
@@ -40,6 +41,44 @@ public class Receita
     /// <summary>Mês em que a receita entra na lista e no saldo: o de referência ou, sem ele, o da data.</summary>
     public MesDeReferencia MesEfetivo => MesReferencia ?? MesDeReferencia.De(Data);
 
+    /// <summary>Recorrência (receita fixa) que gerou a receita (ocorrência); nulo numa receita avulsa.</summary>
+    public Guid? RecorrenciaId { get; private set; }
+
+    /// <summary>
+    /// Mês da ocorrência na recorrência (um por mês, chave do índice único); nulo numa receita avulsa.
+    /// Não é o mês de referência: este fica em <see cref="MesReferencia"/>, como em qualquer receita.
+    /// </summary>
+    public MesDeReferencia? MesOcorrencia { get; private set; }
+
+    /// <summary>Ocorrência editada pelo usuário: é preservada quando a recorrência é editada.</summary>
+    public bool AjustadaManualmente { get; private set; }
+
+    public bool EhOcorrencia => RecorrenciaId is not null;
+
+    /// <summary>
+    /// Gera a ocorrência da receita fixa <paramref name="recorrencia"/> no <paramref name="mes"/>, com a
+    /// <paramref name="data"/> da ocorrência e o mês de referência calculado pela regra da recorrência.
+    /// Nasce prevista, como qualquer receita.
+    /// </summary>
+    public static Receita CriarOcorrencia(Recorrencia recorrencia, MesDeReferencia mes, DateOnly data)
+    {
+        if (recorrencia.Tipo != TipoRecorrencia.Receita)
+            throw new InvalidOperationException("Só recorrência de receita gera receitas.");
+        var receita = Criar(recorrencia.UsuarioId, recorrencia.Descricao, recorrencia.CategoriaId, recorrencia.Valor,
+            data, StatusReceita.Prevista, recorrencia.ReferenciaDaOcorrencia(data));
+        receita.RecorrenciaId = recorrencia.Id;
+        receita.MesOcorrencia = mes;
+        return receita;
+    }
+
+    /// <summary>Tira o vínculo com a recorrência: a receita vira um registro normal.</summary>
+    public void Desvincular()
+    {
+        RecorrenciaId = null;
+        MesOcorrencia = null;
+        AjustadaManualmente = false;
+    }
+
     /// <summary>
     /// Cria a receita. Sem status informado, ela nasce como prevista; sem mês de referência, vale o mês da data.
     /// </summary>
@@ -53,7 +92,11 @@ public class Receita
         return receita;
     }
 
-    /// <summary>Substitui todos os campos. <paramref name="mesReferencia"/> nulo remove a referência.</summary>
+    /// <summary>
+    /// Substitui todos os campos. <paramref name="mesReferencia"/> nulo remove a referência.
+    /// Numa ocorrência de receita fixa, mudar descrição, categoria, valor, data ou mês de referência a marca como
+    /// ajustada manualmente; só mudar o status (marcar como recebida ou voltar a prevista) não marca.
+    /// </summary>
     public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly data, StatusReceita status,
         MesDeReferencia? mesReferencia = null)
     {
@@ -64,6 +107,10 @@ public class Receita
         if (categoriaId == Guid.Empty) throw new ArgumentException("A categoria é obrigatória.", nameof(categoriaId));
         if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
         if (!StatusValido(status)) throw new ArgumentException("Status inválido.", nameof(status));
+
+        var mudou = Descricao != descricao.Trim() || CategoriaId != categoriaId || Valor != valor || Data != data
+            || MesReferencia != mesReferencia;
+        if (EhOcorrencia && mudou) AjustadaManualmente = true;
 
         Descricao = descricao.Trim();
         CategoriaId = categoriaId;
