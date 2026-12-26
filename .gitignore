@@ -484,3 +484,11 @@ $RECYCLE.BIN/
 *.swp
 
 .env
+.env.*
+!.env.example
+
+# Backups do banco: contêm dados financeiros e nunca entram no git
+*.dump
+*.pgdump
+*.backup
+*.sql.gz
