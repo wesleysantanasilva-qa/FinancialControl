@@ -278,6 +278,43 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.ToTable("Despesas", (string)null);
                 });
 
+            modelBuilder.Entity("FinancialControl.Domain.Faturas.PagamentoFatura", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CartaoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("DataPagamento")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("MesFatura")
+                        .HasColumnType("date");
+
+                    b.Property<string>("UsuarioId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("ValorPago")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CartaoId", "MesFatura")
+                        .IsUnique();
+
+                    b.HasIndex("UsuarioId", "MesFatura");
+
+                    b.ToTable("PagamentosFatura", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PagamentosFatura_MesFatura", "EXTRACT(DAY FROM \"MesFatura\") = 1");
+
+                            t.HasCheckConstraint("CK_PagamentosFatura_ValorPago", "\"ValorPago\" >= 0.01");
+                        });
+                });
+
             modelBuilder.Entity("FinancialControl.Domain.Receitas.Receita", b =>
                 {
                     b.Property<Guid>("Id")
@@ -584,6 +621,21 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasOne("FinancialControl.Domain.Categorias.Categoria", null)
                         .WithMany()
                         .HasForeignKey("CategoriaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FinancialControl.Domain.Faturas.PagamentoFatura", b =>
+                {
+                    b.HasOne("FinancialControl.Domain.Cartoes.Cartao", null)
+                        .WithMany()
+                        .HasForeignKey("CartaoId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 

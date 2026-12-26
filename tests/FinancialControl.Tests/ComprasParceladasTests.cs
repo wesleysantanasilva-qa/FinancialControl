@@ -97,7 +97,7 @@ public class ComprasParceladasTests : IClassFixture<ApiComRelogioFixo>
         return await db.Set<Domain.Compras.Parcela>().CountAsync(p => p.CompraId == compraId);
     }
 
-    /// <summary>Trava a parcela direto no banco: o pagamento de fatura, que trava pela API, ainda não existe.</summary>
+    /// <summary>Trava a parcela direto no banco, sem passar pelo pagamento de fatura (testado em FaturasTests).</summary>
     private async Task TravarNoBancoAsync(Guid compraId, int numero)
     {
         using var scope = _factory.Services.CreateScope();

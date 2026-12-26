@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Icone from './Icones'
+import { mesAtual, nomeDoMes, somarMeses } from './meses'
 
 type SaldoDoMes = {
   mes: string
@@ -11,6 +12,7 @@ type SaldoDoMes = {
   despesasPagas: number
   totalDespesas: number
   faturasCartao: number
+  faturasPagas: number
   saldoProjetado: number
   saldoRealizado: number
 }
@@ -19,28 +21,6 @@ const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL
 
 /** Fuso do navegador: a API usa para separar despesas pendentes de atrasadas. */
 const FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone
-
-const pad = (n: number) => String(n).padStart(2, '0')
-
-function mesAtual() {
-  const d = new Date()
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
-}
-
-/** Soma (ou subtrai) meses a "AAAA-MM" sem passar por Date, para não depender de fuso. */
-function somarMeses(mes: string, quantidade: number) {
-  const [ano, numero] = mes.split('-').map(Number)
-  const total = ano * 12 + (numero - 1) + quantidade
-  return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`
-}
-
-const NOMES_DOS_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto',
-  'setembro', 'outubro', 'novembro', 'dezembro']
-
-function nomeDoMes(mes: string) {
-  const [ano, numero] = mes.split('-').map(Number)
-  return `${NOMES_DOS_MESES[numero - 1]} de ${ano}`
-}
 
 function Valor({ valor, testId }: { valor: number; testId: string }) {
   const negativo = valor < 0
@@ -125,12 +105,15 @@ export default function Saldo() {
             <article className="card">
               <h3>Faturas de cartão</h3>
               <p className="resumo-destaque" data-testid="faturas-cartao">{moeda.format(saldo.faturasCartao)}</p>
+              <dl>
+                <div><dt>Faturas pagas</dt><dd data-testid="faturas-pagas">{moeda.format(saldo.faturasPagas)}</dd></div>
+              </dl>
             </article>
           </div>
 
           <p className="nota"><small>
             Projetado = total de receitas − total de despesas (inclusive atrasadas) − faturas de cartão do mês.
-            Realizado = receitas recebidas − despesas pagas (faturas ainda não entram: não há pagamento de fatura).
+            Realizado = receitas recebidas − despesas pagas − faturas de cartão pagas do mês.
           </small></p>
         </>
       )}

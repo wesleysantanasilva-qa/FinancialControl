@@ -13,6 +13,7 @@ export default defineConfig({
       '/saldo': 'http://localhost:5000',
       '/cartoes': 'http://localhost:5000',
       '/compras': 'http://localhost:5000',
+      '/faturas': 'http://localhost:5000',
       '/admin': 'http://localhost:5000',
     },
   },

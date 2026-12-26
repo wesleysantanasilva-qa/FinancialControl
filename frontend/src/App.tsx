@@ -4,12 +4,13 @@ import Receitas from './Receitas'
 import Despesas from './Despesas'
 import Cartoes from './Cartoes'
 import Compras from './Compras'
+import Faturas from './Faturas'
 import Saldo from './Saldo'
 import Usuarios from './Usuarios'
 import Icone from './Icones'
 import { lerTema, NOME_DO_TEMA, PROXIMO_TEMA, salvarTema, type Tema } from './tema'
 
-type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas' | 'cartoes' | 'compras' | 'usuarios'
+type Tela = 'inicio' | 'categorias' | 'receitas' | 'despesas' | 'cartoes' | 'compras' | 'faturas' | 'usuarios'
 type Usuario = { email: string; papel: 'Admin' | 'Usuario' | null }
 
 async function buscarUsuario(): Promise<Usuario | null> {
@@ -67,6 +68,7 @@ export default function App() {
             {item('despesas', 'Despesas')}
             {item('cartoes', 'Cartões')}
             {item('compras', 'Compras no cartão')}
+            {item('faturas', 'Faturas')}
             {admin && item('usuarios', 'Usuários')}
           </nav>
           <div className="menu-rodape">
@@ -83,6 +85,7 @@ export default function App() {
             : tela === 'despesas' ? <Despesas />
             : tela === 'cartoes' ? <Cartoes />
             : tela === 'compras' ? <Compras />
+            : tela === 'faturas' ? <Faturas />
             : admin ? <Usuarios emailLogado={usuario.email} />
             : <Saldo />}
         </main>
