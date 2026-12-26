@@ -31,6 +31,14 @@ public interface IRecorrenciaRepositorio
     /// <summary>Meses que já têm ocorrência, por recorrência do usuário (despesas, compras e receitas).</summary>
     Task<Dictionary<Guid, HashSet<MesDeReferencia>>> MesesGeradosAsync(string usuarioId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Data da ocorrência gravada mais próxima, de <paramref name="hoje"/> em diante, por recorrência do usuário
+    /// (despesas, compras e receitas ainda vinculadas). Com <paramref name="recorrenciaId"/>, só dessa recorrência.
+    /// Recorrência sem ocorrência gravada de hoje em diante não aparece.
+    /// </summary>
+    Task<Dictionary<Guid, DateOnly>> ProximasGravadasAsync(string usuarioId, DateOnly hoje, Guid? recorrenciaId = null,
+        CancellationToken ct = default);
+
     void Adicionar(Recorrencia recorrencia);
     void Remover(Recorrencia recorrencia);
     void AdicionarOcorrencia(Despesa despesa);
@@ -127,6 +135,19 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
 
     public Task<Recorrencia?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default) =>
         repositorio.ObterAsync(id, usuarioId, ct);
+
+    /// <summary>
+    /// Próxima ocorrência de cada recorrência do usuário (ou só de <paramref name="recorrenciaId"/>): a ocorrência
+    /// GRAVADA de menor data de <paramref name="hoje"/> em diante; sem nenhuma gravada, o cálculo pela regra
+    /// (<see cref="Recorrencia.ProximaOcorrencia"/>, ex.: início além da janela). Nulo se não houver mais.
+    /// </summary>
+    public async Task<Dictionary<Guid, DateOnly?>> ProximasOcorrenciasAsync(string usuarioId,
+        IEnumerable<Recorrencia> recorrencias, DateOnly hoje, Guid? recorrenciaId = null, CancellationToken ct = default)
+    {
+        var gravadas = await repositorio.ProximasGravadasAsync(usuarioId, hoje, recorrenciaId, ct);
+        return recorrencias.ToDictionary(r => r.Id,
+            r => gravadas.TryGetValue(r.Id, out var data) ? data : r.ProximaOcorrencia(hoje));
+    }
 
     /// <summary>Cria a recorrência e gera as ocorrências da janela. <paramref name="hoje"/> é a data local do usuário.</summary>
     public async Task<ResultadoRecorrencia> CriarAsync(string usuarioId, DadosRecorrencia dados, DateOnly hoje,

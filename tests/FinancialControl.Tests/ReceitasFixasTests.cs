@@ -382,10 +382,27 @@ public class ReceitasFixasTests : IClassFixture<ApiComRelogioFixo>
         // Janeiro já tem a de 10/01 (passado): não ganha outra em 29/01. As futuras passam ao último dia útil.
         var ocorrencias = await OcorrenciasAsync(client, r.Id);
         Assert.Equal([D("2027-01-10"), D("2027-02-26"), D("2027-03-31")], ocorrencias.Take(3).Select(o => o.Data));
-        // "Próxima ocorrência" é calculada pela regra (como na parte 1), não pelas ocorrências gravadas: mostra
-        // 29/01/2027, embora janeiro já tenha a de 10/01 e não ganhe outra. Limitação conhecida, igual à da parte 1.
-        Assert.Equal(("UltimoDiaUtil", (int?)null, (DateOnly?)D("2027-01-29")),
+        // A próxima vem das ocorrências gravadas: 26/02/2027 (pela regra seria 29/01, que não existe porque janeiro
+        // já tem a de 10/01). Vale na resposta da edição, na lista e na consulta por id.
+        Assert.Equal(("UltimoDiaUtil", (int?)null, (DateOnly?)D("2027-02-26")),
             (editada.RegraDoDia, editada.DiaDoMes, editada.ProximaOcorrencia));
+        var lista = (await client.GetFromJsonAsync<List<RecorrenciaJson>>("/recorrencias"))!;
+        Assert.Equal([D("2027-02-26")], lista.Select(x => x.ProximaOcorrencia!.Value));
+        Assert.Equal(D("2027-02-26"),
+            (await client.GetFromJsonAsync<RecorrenciaJson>($"/recorrencias/{r.Id}"))!.ProximaOcorrencia);
+    }
+
+    [Fact]
+    public async Task Sem_ocorrencia_gravada_a_proxima_e_calculada_pela_regra()
+    {
+        var client = await NovoUsuarioAsync();
+        // Início além da janela (até jan/2029): nada é gravado; a próxima vem da regra. 31/01/2030 é quinta.
+        var r = await CriarAsync(client, CorpoSalario(inicio: "2030-01-01"));
+
+        Assert.Empty(await OcorrenciasAsync(client, r.Id));
+        Assert.Equal(D("2030-01-31"), r.ProximaOcorrencia);
+        Assert.Equal(D("2030-01-31"),
+            (await client.GetFromJsonAsync<RecorrenciaJson>($"/recorrencias/{r.Id}"))!.ProximaOcorrencia);
     }
 
     [Fact]

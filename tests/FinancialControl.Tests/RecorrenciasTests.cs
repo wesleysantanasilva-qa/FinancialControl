@@ -404,6 +404,37 @@ public class RecorrenciasTests : IClassFixture<ApiComRelogioFixo>
     }
 
     [Fact]
+    public async Task Proxima_ocorrencia_vem_das_ocorrencias_gravadas_e_nao_do_dia_da_regra()
+    {
+        var client = await NovoUsuarioAsync();
+        var r = await CriarAsync(client, CorpoDespesa(valor: 100.00m, dia: 10, inicio: "2027-01-10"));
+        Hoje("2027-01-15");
+
+        // Dia 10 vira 25: pela regra a próxima seria 25/01, mas janeiro já tem a de 10/01 (passado) e não ganha
+        // outra; a próxima gravada é 25/02/2027.
+        var editada = await client.PutAsJsonAsync($"/recorrencias/{r.Id}", CorpoDespesa(valor: 100.00m, dia: 25, inicio: "2027-01-10"));
+
+        Assert.Equal(D("2027-02-25"), (await editada.Content.ReadFromJsonAsync<RecorrenciaJson>())!.ProximaOcorrencia);
+        Assert.Equal(D("2027-02-25"),
+            (await client.GetFromJsonAsync<List<RecorrenciaJson>>("/recorrencias"))!.Single().ProximaOcorrencia);
+        Assert.Equal([D("2027-01-10"), D("2027-02-25")],
+            (await OcorrenciasDeDespesaAsync(client, r.Id)).Take(2).Select(d => d.Vencimento));
+    }
+
+    [Fact]
+    public async Task Proxima_ocorrencia_depois_de_editar_para_o_dia_de_hoje_e_a_do_mes_seguinte()
+    {
+        var client = await NovoUsuarioAsync();
+        var r = await CriarAsync(client, CorpoDespesa(valor: 100.00m, dia: 25, inicio: "2027-01-25"));
+        Hoje("2027-03-20");
+
+        // Pela regra seria hoje (20/03), mas a edição não gera ocorrência hoje: a próxima gravada é 20/04/2027.
+        var editada = await client.PutAsJsonAsync($"/recorrencias/{r.Id}", CorpoDespesa(valor: 100.00m, dia: 20, inicio: "2027-01-25"));
+
+        Assert.Equal(D("2027-04-20"), (await editada.Content.ReadFromJsonAsync<RecorrenciaJson>())!.ProximaOcorrencia);
+    }
+
+    [Fact]
     public async Task Editar_com_fim_remove_as_futuras_depois_do_fim()
     {
         var (client, id) = await CenarioDeEdicaoAsync();

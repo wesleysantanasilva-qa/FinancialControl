@@ -49,6 +49,32 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
             .ToDictionary(g => g.Key, g => g.Select(o => o.MesOcorrencia!.Value).ToHashSet());
     }
 
+    public async Task<Dictionary<Guid, DateOnly>> ProximasGravadasAsync(string usuarioId, DateOnly hoje,
+        Guid? recorrenciaId = null, CancellationToken ct = default)
+    {
+        var despesas = await db.Despesas
+            .Where(d => d.UsuarioId == usuarioId && d.RecorrenciaId != null && d.Vencimento >= hoje
+                && (recorrenciaId == null || d.RecorrenciaId == recorrenciaId))
+            .GroupBy(d => d.RecorrenciaId!.Value)
+            .Select(g => new { Id = g.Key, Data = g.Min(d => d.Vencimento) })
+            .ToListAsync(ct);
+        var compras = await db.Compras
+            .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null && c.DataCompra >= hoje
+                && (recorrenciaId == null || c.RecorrenciaId == recorrenciaId))
+            .GroupBy(c => c.RecorrenciaId!.Value)
+            .Select(g => new { Id = g.Key, Data = g.Min(c => c.DataCompra) })
+            .ToListAsync(ct);
+        var receitas = await db.Receitas
+            .Where(r => r.UsuarioId == usuarioId && r.RecorrenciaId != null && r.Data >= hoje
+                && (recorrenciaId == null || r.RecorrenciaId == recorrenciaId))
+            .GroupBy(r => r.RecorrenciaId!.Value)
+            .Select(g => new { Id = g.Key, Data = g.Min(r => r.Data) })
+            .ToListAsync(ct);
+        return despesas.Concat(compras).Concat(receitas)
+            .GroupBy(o => o.Id)
+            .ToDictionary(g => g.Key, g => g.Min(o => o.Data));
+    }
+
     public void Adicionar(Recorrencia recorrencia) => db.Recorrencias.Add(recorrencia);
 
     public void Remover(Recorrencia recorrencia) => db.Recorrencias.Remove(recorrencia);

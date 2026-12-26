@@ -145,6 +145,47 @@ public class ReceitasTests : PageTest
         await Expect(Lista.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(2);
     }
 
+    /// <summary>A lista do mês atual (/receitas?mes=AAAA-MM do mês atual), a da carga inicial da tela.</summary>
+    private static bool ListaDoMesAtual(string url)
+    {
+        var uri = new Uri(url);
+        return uri.AbsolutePath == "/receitas" && uri.Query == $"?mes={MesAtual}";
+    }
+
+    [Fact]
+    public async Task Resposta_atrasada_da_lista_do_mes_atual_nao_sobrescreve_a_lista_de_outro_mes()
+    {
+        var mesPassado = DateTime.Today.AddMonths(-1);
+        foreach (var (descricao, data) in new[]
+                 { ("Deste mês", DateTime.Today.ToString("yyyy-MM-dd")), ("Do mês passado", mesPassado.ToString("yyyy-MM-15")) })
+        {
+            var receita = await Page.APIRequest.PostAsync($"{Url}/receitas", new()
+            {
+                DataObject = new { descricao, categoriaId = "0b6f4b3e-0001-4c3a-9a10-000000000001", valor = 100.00m, data },
+            });
+            Assert.True(receita.Ok, await receita.TextAsync());
+        }
+        // A carga do mês atual só responde 1,5 s depois: chega depois da busca do mês passado.
+        await Page.RouteAsync(ListaDoMesAtual, async rota =>
+        {
+            await Task.Delay(1500);
+            await rota.ContinueAsync();
+        });
+        var cargaDoMesAtual = Page.WaitForResponseAsync(r => ListaDoMesAtual(r.Url));
+
+        // Reabre a tela (carga do mês atual, atrasada) e troca logo para o mês passado.
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Início", Exact = true }).ClickAsync();
+        await AbrirReceitasAsync();
+        await Page.GetByLabel("Mês", new() { Exact = true }).FillAsync(mesPassado.ToString("yyyy-MM"));
+        await Expect(Item("Do mês passado")).ToBeVisibleAsync();
+        await cargaDoMesAtual;
+        await Page.WaitForTimeoutAsync(300); // tempo para a tela aplicar (ou descartar) a resposta antiga
+
+        // A resposta antiga chegou, mas a lista continua sendo a do mês passado.
+        await Expect(Item("Do mês passado")).ToBeVisibleAsync();
+        await Expect(Item("Deste mês")).ToHaveCountAsync(0);
+    }
+
     // ---- Mês de referência ----
 
     private ILocator MesDeReferencia => Page.GetByLabel("Mês de referência");

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Status = 'Prevista' | 'Recebida'
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
@@ -77,8 +77,20 @@ export default function Receitas() {
   const [editando, setEditando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
 
+  // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga do mês
+  // atual terminando depois da busca de outro mês) é descartada, para não sobrescrever a lista com outro filtro.
+  const ultimaBusca = useRef(0)
+  // Mês do filtro no momento da busca: recarregar depois de salvar ou excluir usa o mês escolhido AGORA, e não o
+  // de quando a operação começou (o usuário pode ter trocado de mês enquanto ela respondia).
+  const mesDoFiltro = useRef(mes)
+  useEffect(() => {
+    mesDoFiltro.current = mes
+  }, [mes])
+
   async function carregar() {
-    setReceitas(await buscarReceitas(mes))
+    const busca = ++ultimaBusca.current
+    const lista = await buscarReceitas(mesDoFiltro.current)
+    if (busca === ultimaBusca.current) setReceitas(lista)
   }
 
   useEffect(() => {
@@ -88,7 +100,10 @@ export default function Receitas() {
   }, [])
 
   useEffect(() => {
-    buscarReceitas(mes).then(setReceitas)
+    const busca = ++ultimaBusca.current
+    buscarReceitas(mes).then((lista) => {
+      if (busca === ultimaBusca.current) setReceitas(lista)
+    })
   }, [mes])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
