@@ -22,7 +22,7 @@ public class ReceitasTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var client = factory.CreateClient();
         var email = $"{Guid.NewGuid():N}@exemplo.com";
-        (await client.PostAsJsonAsync("/auth/register", new { email, password = Senha })).EnsureSuccessStatusCode();
+        await factory.CriarUsuarioAsync(email, Senha);
         var login = await (await client.PostAsJsonAsync("/auth/login", new { email, password = Senha }))
             .Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization =

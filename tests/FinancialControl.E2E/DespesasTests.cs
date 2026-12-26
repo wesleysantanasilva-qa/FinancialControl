@@ -39,9 +39,7 @@ public class DespesasTests : PageTest
     private async Task<string> EntrarComUsuarioNovoAsync()
     {
         var email = $"{Guid.NewGuid():N}@exemplo.com";
-        var cadastro = await Page.APIRequest.PostAsync($"{Url}/auth/register",
-            new() { DataObject = new { email, password = Senha } });
-        Assert.True(cadastro.Ok);
+        await ContasDeTeste.CriarAsync(Playwright, email, Senha);
 
         await Page.GotoAsync(Url);
         await Page.GetByLabel("E-mail").FillAsync(email);

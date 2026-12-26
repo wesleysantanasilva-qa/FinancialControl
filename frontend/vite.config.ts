@@ -11,6 +11,7 @@ export default defineConfig({
       '/receitas': 'http://localhost:5000',
       '/despesas': 'http://localhost:5000',
       '/saldo': 'http://localhost:5000',
+      '/admin': 'http://localhost:5000',
     },
   },
 })

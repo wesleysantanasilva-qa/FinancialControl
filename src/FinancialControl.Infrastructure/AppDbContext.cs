@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using FinancialControl.Infrastructure.Usuarios;
 
 namespace FinancialControl.Infrastructure;
 
@@ -19,6 +20,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        // Papéis Admin e Usuario, com IDs fixos.
+        builder.Entity<IdentityRole>().HasData(PapeisPadrao.Todos);
 
         builder.Entity<Categoria>(b =>
         {

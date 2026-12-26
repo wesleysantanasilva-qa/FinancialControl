@@ -79,6 +79,10 @@ jobs:
     env:
       ConnectionStrings__Default: Host=localhost;Port=5432;Database=financialcontrol;Username=financial;Password=ci-e2e-descartavel
       DOTNET_NOLOGO: "true"
+      # Admin inicial descartável, só deste banco efêmero do CI (não é segredo do repositório).
+      # A API o cria na inicialização; os testes E2E entram com ele para cadastrar os próprios usuários.
+      Admin__Email: admin-e2e@exemplo.com
+      Admin__Senha: Admin-e2e-descartavel1
 
     steps:
       - uses: actions/checkout@v4
