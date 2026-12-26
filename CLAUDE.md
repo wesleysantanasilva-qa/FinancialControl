@@ -35,6 +35,37 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
   - A API cria o admin ao subir. Se o e-mail já existir no banco, ela só garante o papel Admin e **não troca a senha**: com senha diferente da gravada, o login do admin falha (401). Nesse caso use outro e-mail ou a senha original.
 - Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
 
+## Usar pelo celular na rede local
+
+Só para desenvolvimento, nunca em produção. Use apenas em redes de confiança (a sua casa), **nunca em Wi-Fi público**. O computador precisa estar ligado, com banco, API e Vite no ar.
+
+1. Descubra o IP do computador: `ipconfig`, linha "Endereço IPv4" do adaptador Wi-Fi ou Ethernet (ex.: `192.168.x.x`; ignore os `vEthernet`, do WSL/Hyper-V).
+2. Suba banco e API como de costume e o front com `cd frontend && npm run dev:rede` (Vite com `--host`; o terminal também mostra os endereços "Network").
+3. No celular, na mesma rede, abra `http://<ip-do-computador>:5173`.
+- Só o Vite fica exposto na rede. A API continua escutando apenas em localhost: o proxy do Vite repassa as chamadas para ela.
+- A porta 5173 precisa estar liberada no Firewall do Windows **só para a rede Privada** (e a rede Wi-Fi marcada como Privada). Isso é feito à mão pelo dono da máquina; não altere o firewall.
+- Funciona em HTTP porque, em Development, o cookie de sessão segue a requisição (sem `Secure`). Fora de Development ele é sempre `Secure` e `HttpOnly`.
+
+### Backup local do banco de desenvolvimento
+
+O arquivo de backup contém **dados financeiros**: nunca versione (o `.gitignore` já ignora `*.dump`) e nunca envie a ninguém. Guarde **fora do repositório e fora da pasta do projeto**, ex.: `$HOME\Backups\FinancialControl`. Com o banco no ar (`docker compose up -d db`), no PowerShell, na raiz do projeto:
+
+```powershell
+# Backup
+$pasta = "$HOME\Backups\FinancialControl"; New-Item -ItemType Directory -Force $pasta | Out-Null
+docker compose exec db pg_dump -U financial -d financialcontrol -Fc -f /tmp/financialcontrol.dump
+docker compose cp db:/tmp/financialcontrol.dump "$pasta\financialcontrol-$(Get-Date -Format yyyy-MM-dd).dump"
+docker compose exec db rm /tmp/financialcontrol.dump
+
+# Restauração (substitui o conteúdo atual do banco pelo do arquivo)
+docker compose cp "$HOME\Backups\FinancialControl\<arquivo>.dump" db:/tmp/restaurar.dump
+docker compose exec db pg_restore -U financial -d financialcontrol --clean --if-exists --no-owner /tmp/restaurar.dump
+docker compose exec db rm /tmp/restaurar.dump
+```
+
+- O dump é gerado dentro do container e copiado com `docker compose cp` para não passar pelo redirecionamento `>` do PowerShell, que pode corromper arquivos binários.
+- Para testar a restauração sem arriscar os dados em uso, use um banco descartável: pare o banco (`docker compose stop db`), rode os mesmos comandos com `docker compose -p fcbackupteste ...` (outro container e outro volume) e, no fim, `docker compose -p fcbackupteste down -v`.
+
 ## Ao iniciar uma tarefa
 
 1. Confira se o `git status` está limpo. Se não estiver, pare e avise.

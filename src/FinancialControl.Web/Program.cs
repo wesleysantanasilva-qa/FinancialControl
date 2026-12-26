@@ -53,6 +53,16 @@ builder.Services
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AppDbContext>()
     .AddErrorDescriber<DescritorDeErrosEmPortugues>();
+builder.Services.ConfigureApplicationCookie(o =>
+{
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    // Fora de Development o cookie só trafega em HTTPS. Em Development segue a requisição, para o
+    // acesso pelo celular na rede local (http://<ip>:5173, via proxy do Vite) conseguir fazer login.
+    o.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+});
 
 var app = builder.Build();
 
