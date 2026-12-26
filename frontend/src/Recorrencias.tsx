@@ -135,7 +135,8 @@ export default function Recorrencias() {
     setAviso('')
     const resposta = await api(`/recorrencias/${id}`, 'DELETE')
     if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
-    setExcluindo(null)
+    // Fecha só a confirmação desta recorrência: se outra foi aberta enquanto o DELETE respondia, ela continua.
+    setExcluindo((atual) => (atual === id ? null : atual))
     if (editando?.id === id) limpar()
     await carregar()
   }

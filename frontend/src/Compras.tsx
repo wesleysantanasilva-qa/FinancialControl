@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
 type Cartao = { id: string; nome: string; diaFechamento: number; diaVencimento: number; ativo: boolean }
@@ -85,8 +85,18 @@ export default function Compras() {
   const [ajuste, setAjuste] = useState<Ajuste | null>(null)
   const [erro, setErro] = useState('')
 
+  // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga sem filtro
+  // terminando depois da filtrada pelo mês) é descartada, para não sobrescrever a lista com dados de outro filtro.
+  const ultimaBusca = useRef(0)
+
+  async function buscarEMostrar(mesBuscado: string, cartaoBuscado: string) {
+    const busca = ++ultimaBusca.current
+    const lista = await buscarCompras(mesBuscado, cartaoBuscado)
+    if (busca === ultimaBusca.current) setCompras(lista)
+  }
+
   async function carregar() {
-    setCompras(await buscarCompras(mes, filtroCartao))
+    await buscarEMostrar(mes, filtroCartao)
   }
 
   useEffect(() => {
@@ -100,7 +110,10 @@ export default function Compras() {
   }, [])
 
   useEffect(() => {
-    buscarCompras(mes, filtroCartao).then(setCompras)
+    const busca = ++ultimaBusca.current
+    buscarCompras(mes, filtroCartao).then((lista) => {
+      if (busca === ultimaBusca.current) setCompras(lista)
+    })
   }, [mes, filtroCartao])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: string) {
