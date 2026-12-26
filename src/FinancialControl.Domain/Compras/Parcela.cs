@@ -7,8 +7,8 @@ namespace FinancialControl.Domain.Compras;
 /// </summary>
 /// <remarks>
 /// <see cref="Travada"/> marca a parcela de uma fatura já paga: ela não muda mais (nem por ajuste manual,
-/// nem por edição ou exclusão da compra). Nesta fase ainda não há pagamento de fatura, então nenhuma parcela
-/// é travada pela API; o pagamento vem com as faturas.
+/// nem por edição ou exclusão da compra). Pagar a fatura trava as parcelas dela; desfazer o pagamento destrava
+/// (ver <c>Faturas.Fatura</c>).
 /// </remarks>
 public class Parcela
 {
@@ -42,6 +42,9 @@ public class Parcela
 
     /// <summary>Trava a parcela (fatura paga). Usado pelo pagamento de fatura.</summary>
     public void Travar() => Travada = true;
+
+    /// <summary>Destrava a parcela (pagamento da fatura desfeito).</summary>
+    public void Destravar() => Travada = false;
 
     internal void DefinirValor(decimal valor)
     {

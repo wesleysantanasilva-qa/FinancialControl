@@ -2,6 +2,7 @@ using FinancialControl.Domain.Cartoes;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Despesas;
+using FinancialControl.Domain.Faturas;
 using FinancialControl.Domain.Receitas;
 using FinancialControl.Domain.Saldos;
 using Microsoft.AspNetCore.Identity;
@@ -20,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Despesa> Despesas => Set<Despesa>();
     public DbSet<Cartao> Cartoes => Set<Cartao>();
     public DbSet<Compra> Compras => Set<Compra>();
+    public DbSet<PagamentoFatura> PagamentosFatura => Set<PagamentoFatura>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -145,6 +147,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.Ignore(p => p.MesFatura);
             b.HasIndex(p => new { p.CompraId, p.Numero }).IsUnique();
             b.HasIndex(p => p.Vencimento);
+        });
+
+        builder.Entity<PagamentoFatura>(b =>
+        {
+            b.ToTable("PagamentosFatura", t =>
+            {
+                t.HasCheckConstraint("CK_PagamentosFatura_MesFatura", "EXTRACT(DAY FROM \"MesFatura\") = 1");
+                t.HasCheckConstraint("CK_PagamentosFatura_ValorPago", "\"ValorPago\" >= 0.01");
+            });
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Id).ValueGeneratedNever();
+            b.Property(p => p.UsuarioId).IsRequired();
+            b.Property(p => p.MesFatura).IsRequired();
+            b.Property(p => p.DataPagamento).IsRequired();
+            b.Property(p => p.ValorPago).HasPrecision(14, 2);
+            b.Ignore(p => p.Mes);
+            b.HasOne<IdentityUser>().WithMany().HasForeignKey(p => p.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            // Cartão com compras não pode ser excluído (serviço); a FK só garante a integridade.
+            b.HasOne<Cartao>().WithMany().HasForeignKey(p => p.CartaoId).OnDelete(DeleteBehavior.NoAction);
+            // Uma fatura (cartão + mês) tem no máximo um pagamento.
+            b.HasIndex(p => new { p.CartaoId, p.MesFatura }).IsUnique();
+            b.HasIndex(p => new { p.UsuarioId, p.MesFatura });
         });
     }
 }

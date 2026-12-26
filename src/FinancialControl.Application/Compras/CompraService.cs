@@ -1,5 +1,6 @@
 using FinancialControl.Application.Cartoes;
 using FinancialControl.Application.Categorias;
+using FinancialControl.Application.Faturas;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Receitas;
@@ -46,6 +47,9 @@ public enum ErroCompra
 
     /// <summary>A operação mexeria numa parcela de fatura paga.</summary>
     ParcelaTravada,
+
+    /// <summary>Alguma parcela cairia num mês cuja fatura do cartão já está paga.</summary>
+    ParcelaEmFaturaPaga,
     ParcelaNaoEncontrada,
     SemParcelasPosteriores,
     RedistribuicaoInvalida,
@@ -66,7 +70,8 @@ public sealed record ResultadoCompra(Compra? Compra, ErroCompra? Erro)
     public static ResultadoCompra Falha(ErroCompra erro) => new(null, erro);
 }
 
-public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio categorias, ICartaoRepositorio cartoes)
+public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio categorias, ICartaoRepositorio cartoes,
+    IPagamentoFaturaRepositorio pagamentosDeFatura)
 {
     public Task<List<Compra>> ListarAsync(string usuarioId, MesDeReferencia? mesFatura = null, Guid? cartaoId = null,
         CancellationToken ct = default) =>
@@ -84,6 +89,7 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
 
         var compra = Compra.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
             dados.DataCompra!.Value, v.Cartao!, hoje, v.MesFatura, v.QuantidadeParcelas);
+        if (await CaiEmFaturaPagaAsync(compra, ct)) return ResultadoCompra.Falha(ErroCompra.ParcelaEmFaturaPaga);
         repositorio.Adicionar(compra);
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok(compra);
@@ -106,8 +112,13 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
                 v.Cartao!.Id, v.MesFatura, v.QuantidadeParcelas))
             return ResultadoCompra.Falha(ErroCompra.ParcelaTravada);
 
+        var regenera = compra.RegeneraParcelas(dados.Valor!.Value, dados.DataCompra!.Value, v.Cartao!.Id, v.MesFatura,
+            v.QuantidadeParcelas);
         compra.Alterar(dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value, dados.DataCompra!.Value,
             v.Cartao!, hoje, v.MesFatura, v.QuantidadeParcelas);
+        // As parcelas novas não podem cair numa fatura já paga. Sem salvar, a alteração em memória é descartada.
+        if (regenera && await CaiEmFaturaPagaAsync(compra, ct))
+            return ResultadoCompra.Falha(ErroCompra.ParcelaEmFaturaPaga);
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok(compra);
     }
@@ -151,6 +162,9 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok(compra);
     }
+
+    private Task<bool> CaiEmFaturaPagaAsync(Compra compra, CancellationToken ct) =>
+        pagamentosDeFatura.AlgumPagoAsync(compra.CartaoId, compra.Parcelas.Select(p => p.MesFatura).ToList(), ct);
 
     private static ErroCompra? ErroDoValor(decimal? valor) => valor is not { } v
         ? ErroCompra.ValorObrigatorio

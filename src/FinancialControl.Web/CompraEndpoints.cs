@@ -127,6 +127,9 @@ public static class CompraEndpoints
         ErroCompra.ParcelaNaoEncontrada => Results.Problem("Parcela não encontrada.", statusCode: 404),
         ErroCompra.ParcelaTravada => Results.Problem(
             "Esta parcela está numa fatura já paga e não pode ser alterada.", statusCode: 409),
+        ErroCompra.ParcelaEmFaturaPaga => Results.Problem(
+            "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
+            "ou desfaça o pagamento dessa fatura antes.", statusCode: 409),
         _ => Results.Problem(Mensagem(erro), statusCode: 400),
     };
 

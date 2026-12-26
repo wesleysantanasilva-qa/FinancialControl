@@ -882,6 +882,69 @@ button:disabled:hover {
   color: var(--muted);
 }
 
+/* ---------- Faturas do cartão ---------- */
+
+.faturas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.fatura {
+  display: grid;
+  gap: 14px;
+}
+
+.fatura-cabecalho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.fatura-cabecalho h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fatura-cabecalho small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.fatura .resumo-destaque {
+  margin: 0;
+}
+
+.fatura-datas {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.fatura-datas > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.fatura-datas dt {
+  color: var(--muted);
+}
+
+.fatura-datas dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fatura .nota {
+  margin: 0;
+}
+
 /* ---------- Login ---------- */
 
 .login {
