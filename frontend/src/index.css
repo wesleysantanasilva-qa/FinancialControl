@@ -63,9 +63,11 @@ small {
 
 /* ---------- Foco visível ---------- */
 
+/* Anel duplo: âmbar por dentro e a cor do texto por fora, para passar de 3:1 nos dois temas. */
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--focus);
 }
 
 /* ---------- Botões ---------- */
@@ -382,6 +384,14 @@ form > button {
   h1 {
     font-size: 28px;
   }
+
+  /* No celular, "Olá, e-mail" fica numa linha só; o e-mail inteiro vai no title. */
+  .conteudo > h1 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
 }
 
 /* ---------- Cartões, cabeçalhos e grade das telas ---------- */
@@ -454,8 +464,11 @@ form > button {
 
 /* ---------- Listas em formato de tabela ---------- */
 
+/* Folga para o anel de foco não ser cortado pelo overflow. */
 .tabela {
   overflow-x: auto;
+  padding: 6px;
+  margin: -6px;
 }
 
 .lista {

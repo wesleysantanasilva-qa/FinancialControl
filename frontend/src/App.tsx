@@ -76,7 +76,7 @@ export default function App() {
           </div>
         </aside>
         <main className="conteudo">
-          <h1>Olá, {usuario.email}</h1>
+          <h1 title={usuario.email}>Olá, {usuario.email}</h1>
           {tela === 'inicio' ? <Saldo />
             : tela === 'categorias' ? <Categorias />
             : tela === 'receitas' ? <Receitas />
