@@ -216,4 +216,47 @@ public class ComprasTests : PageTest
         await Expect(Page.GetByTestId("saldo-projetado")).ToHaveTextAsync("-R$ 250,00 (negativo)");
         await Expect(Page.GetByTestId("saldo-realizado")).ToHaveTextAsync("R$ 0,00");
     }
+
+    /// <summary>A lista sem filtro (/compras sem parâmetros), a da carga inicial da tela.</summary>
+    private static bool ListaSemFiltro(string url)
+    {
+        var uri = new Uri(url);
+        return uri.AbsolutePath == "/compras" && uri.Query == "";
+    }
+
+    [Fact]
+    public async Task Resposta_atrasada_da_lista_sem_filtro_nao_sobrescreve_a_lista_filtrada()
+    {
+        // Cartão (10, 17): a compra de 05/11/2026 vence 17/11/2026 e a de 05/12/2026 vence 17/12/2026.
+        var cartaoId = await CartaoAsync("Nubank", 10, 17);
+        foreach (var (descricao, data) in new[] { ("Café", "2026-11-05"), ("Pão", "2026-12-05") })
+        {
+            var compra = await Page.APIRequest.PostAsync($"{Url}/compras", new()
+            {
+                DataObject = new
+                {
+                    descricao, categoriaId = "0b6f4b3e-0001-4c3a-9a10-000000000004", valor = 10.00m,
+                    dataCompra = data, cartaoId,
+                },
+            });
+            Assert.True(compra.Ok, await compra.TextAsync());
+        }
+        // A carga inicial (sem filtro) só responde 1,5 s depois: chega depois da busca filtrada pelo mês.
+        await Page.RouteAsync(ListaSemFiltro, async rota =>
+        {
+            await Task.Delay(1500);
+            await rota.ContinueAsync();
+        });
+        var cargaInicial = Page.WaitForResponseAsync(r => ListaSemFiltro(r.Url));
+
+        await AbrirComprasAsync();
+        await Page.GetByLabel("Mês da fatura", new() { Exact = true }).FillAsync("2026-11");
+        await Expect(Item("Café")).ToHaveCountAsync(1);
+        await cargaInicial;
+        await Page.WaitForTimeoutAsync(500); // tempo para a resposta atrasada ser (ou não) aplicada na tela
+
+        await Expect(Item("Café")).ToHaveCountAsync(1);
+        await Expect(Item("Pão")).ToHaveCountAsync(0);
+        await Expect(Lista.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(1);
+    }
 }

@@ -95,16 +95,6 @@ public class RecorrenciasTests : PageTest
         await Expect(ItemNa("Lista de recorrências", descricao)).ToHaveCountAsync(1);
     }
 
-    /// <summary>
-    /// Abre Compras no cartão e espera a lista sem filtro carregar antes de filtrar: senão a resposta da carga
-    /// inicial pode chegar depois da filtrada e sobrescrevê-la (a tela não descarta respostas antigas).
-    /// </summary>
-    private async Task AbrirComprasAsync(int esperadas)
-    {
-        await Botao("Compras no cartão").ClickAsync();
-        await Expect(ItemNa("Lista de compras", "Streaming")).ToHaveCountAsync(esperadas);
-    }
-
     private async Task AbrirDespesasNoMesAsync(DateOnly mes)
     {
         await Botao("Despesas").ClickAsync();
@@ -140,7 +130,7 @@ public class RecorrenciasTests : PageTest
         await Expect(despesa).ToContainTextAsync("Pendente");
 
         // Compras: a ocorrência de hoje entra na fatura do mês que vem (vence dia 10).
-        await AbrirComprasAsync(esperadas: 25); // sem filtro: as 25 ocorrências da janela
+        await Botao("Compras no cartão").ClickAsync();
         await Page.GetByLabel("Mês da fatura", new() { Exact = true }).FillAsync(Mes(MesQueVem));
         var compra = ItemNa("Lista de compras", "Streaming");
         await Expect(compra).ToHaveCountAsync(1);
@@ -187,13 +177,23 @@ public class RecorrenciasTests : PageTest
         await CriarRecorrenciaAsync("Despesa", "Internet", "Moradia", "100,00");
         await CriarRecorrenciaAsync("Compra no cartão", "Streaming", "Lazer", "39,90");
 
+        // O DELETE responde 1 s depois, para a confirmação da segunda ser aberta antes de a primeira terminar.
+        await Page.RouteAsync("**/recorrencias/*", async rota =>
+        {
+            if (rota.Request.Method == "DELETE") await Task.Delay(1000);
+            await rota.ContinueAsync();
+        });
         await ItemNa("Lista de recorrências", "Internet").GetByRole(AriaRole.Button, new() { Name = "Excluir Internet" }).ClickAsync();
         var confirmacao = Page.GetByRole(AriaRole.Group, new() { Name = "Exclusão de Internet" });
         await Expect(confirmacao).ToContainTextAsync(
             "As ocorrências de hoje e do passado ficam no histórico como lançamentos normais; as futuras são removidas.");
         await confirmacao.GetByRole(AriaRole.Button, new() { Name = "Confirmar exclusão" }).ClickAsync();
+        // Abre a confirmação da segunda logo em seguida, sem esperar a primeira exclusão terminar: a resposta da
+        // primeira não pode fechar a confirmação da segunda.
         await ItemNa("Lista de recorrências", "Streaming").GetByRole(AriaRole.Button, new() { Name = "Excluir Streaming" }).ClickAsync();
-        await Botao("Confirmar exclusão").ClickAsync();
+        await Expect(ItemNa("Lista de recorrências", "Internet")).ToHaveCountAsync(0); // a primeira terminou
+        await Page.GetByRole(AriaRole.Group, new() { Name = "Exclusão de Streaming" })
+            .GetByRole(AriaRole.Button, new() { Name = "Confirmar exclusão" }).ClickAsync();
         await Expect(Page.GetByText("Nenhuma recorrência cadastrada.")).ToBeVisibleAsync();
 
         // A despesa de hoje fica, sem o selo; a do mês que vem some.
@@ -205,7 +205,7 @@ public class RecorrenciasTests : PageTest
         await Expect(Page.GetByText("Nenhuma despesa neste mês.")).ToBeVisibleAsync();
 
         // A compra de hoje fica na fatura do mês que vem; a de daqui a um mês (fatura seguinte) some.
-        await AbrirComprasAsync(esperadas: 1); // sem filtro: só a de hoje ficou
+        await Botao("Compras no cartão").ClickAsync();
         await Page.GetByLabel("Mês da fatura", new() { Exact = true }).FillAsync(Mes(MesQueVem));
         var compra = ItemNa("Lista de compras", "Streaming");
         await Expect(compra).ToContainTextAsync($"comprada em {Br(Hoje)}");
