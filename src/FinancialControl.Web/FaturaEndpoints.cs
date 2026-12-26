@@ -54,6 +54,7 @@ public static class FaturaEndpoints
                 cartao = lido;
             }
 
+            await RecorrenciaEndpoints.GarantirOcorrenciasAsync(http, user, relogio, ct);
             var (faturas, erro) = await servico.ListarAsync(UsuarioId(user), referencia, cartao, ct);
             return erro is { } e ? Erro(e) : Results.Ok(faturas.Select(f => FaturaDto.De(f, hoje)));
         });

@@ -42,6 +42,7 @@ public static class SaldoEndpoints
             else if (!MesDeReferencia.TentarLer(mes, out referencia))
                 return Results.Problem("Mês inválido. Use o formato AAAA-MM.", statusCode: 400);
 
+            await RecorrenciaEndpoints.GarantirOcorrenciasAsync(http, user, relogio, ct);
             var usuarioId = user.FindFirstValue(ClaimTypes.NameIdentifier)!;
             return Results.Ok(SaldoDto.De(await servico.CalcularAsync(usuarioId, referencia, hoje, ct)));
         }).RequireAuthorization();

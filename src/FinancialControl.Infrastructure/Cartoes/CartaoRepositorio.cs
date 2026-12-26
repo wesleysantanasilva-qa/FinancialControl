@@ -34,4 +34,7 @@ public class UsoDeCartao(AppDbContext db) : IUsoDeCartao
 {
     public Task<bool> TemComprasAsync(Guid cartaoId, CancellationToken ct = default) =>
         db.Compras.AnyAsync(c => c.CartaoId == cartaoId, ct);
+
+    public Task<bool> TemRecorrenciasAsync(Guid cartaoId, CancellationToken ct = default) =>
+        db.Recorrencias.AnyAsync(r => r.CartaoId == cartaoId, ct);
 }

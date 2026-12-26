@@ -1,5 +1,6 @@
 using FinancialControl.Domain.Cartoes;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
 using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Domain.Compras;
@@ -60,6 +61,17 @@ public class Compra
     /// <summary>Mês da fatura da 1ª parcela (AAAA-MM do vencimento) ajustado à mão; nulo quando o cálculo é automático.</summary>
     public MesDeReferencia? MesFaturaAjustado { get; private set; }
 
+    /// <summary>Recorrência que gerou a compra (ocorrência); nulo numa compra avulsa.</summary>
+    public Guid? RecorrenciaId { get; private set; }
+
+    /// <summary>Mês da ocorrência na recorrência (um por mês); nulo numa compra avulsa.</summary>
+    public MesDeReferencia? MesOcorrencia { get; private set; }
+
+    /// <summary>Ocorrência editada pelo usuário: é preservada quando a recorrência é editada.</summary>
+    public bool AjustadaManualmente { get; private set; }
+
+    public bool EhOcorrencia => RecorrenciaId is not null;
+
     /// <summary>Parcelas em ordem de número (1, 2, ...). Compra à vista tem uma só.</summary>
     public IReadOnlyList<Parcela> Parcelas => _parcelas.OrderBy(p => p.Numero).ToList();
 
@@ -96,10 +108,47 @@ public class Compra
         if (!cartao.Ativo) throw new InvalidOperationException("Cartão inativo não recebe novas compras.");
 
         var compra = new Compra { Id = Guid.NewGuid(), UsuarioId = usuarioId };
-        compra.Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado, quantidadeParcelas);
+        compra.Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado, quantidadeParcelas,
+            permitirDataFutura: false);
         compra.GerarParcelas(cartao, quantidadeParcelas);
         return compra;
     }
+
+    /// <summary>
+    /// Gera a ocorrência de uma compra recorrente no <paramref name="mes"/>: compra de 1 parcela com data
+    /// <paramref name="data"/>, que pode ser futura (exceção controlada, válida só para ocorrências).
+    /// A fatura segue a regra do cartão vigente agora, e o vencimento fica gravado na parcela.
+    /// </summary>
+    public static Compra CriarOcorrencia(Recorrencia recorrencia, MesDeReferencia mes, DateOnly data, Cartao cartao)
+    {
+        if (recorrencia.Tipo != TipoRecorrencia.CompraCartao)
+            throw new InvalidOperationException("Só recorrência de compra no cartão gera compras.");
+        if (recorrencia.CartaoId != cartao.Id) throw new ArgumentException("Cartão diferente do da recorrência.", nameof(cartao));
+        if (!cartao.Ativo) throw new InvalidOperationException("Cartão inativo não recebe novas compras.");
+
+        var compra = new Compra
+        {
+            Id = Guid.NewGuid(), UsuarioId = recorrencia.UsuarioId, RecorrenciaId = recorrencia.Id, MesOcorrencia = mes,
+        };
+        compra.Preencher(recorrencia.Descricao, recorrencia.CategoriaId, recorrencia.Valor, data, cartao, data,
+            mesFaturaAjustado: null, quantidadeParcelas: 1, permitirDataFutura: true);
+        compra.GerarParcelas(cartao, 1);
+        return compra;
+    }
+
+    /// <summary>Tira o vínculo com a recorrência: a compra vira um registro normal.</summary>
+    public void Desvincular()
+    {
+        RecorrenciaId = null;
+        MesOcorrencia = null;
+        AjustadaManualmente = false;
+    }
+
+    /// <summary>
+    /// Uma ocorrência gerada com data futura pode ser editada mantendo essa data; outra data futura, não.
+    /// </summary>
+    public bool AceitaDataNaEdicao(DateOnly dataCompra, DateOnly hoje) =>
+        DataCompraValida(dataCompra, hoje) || (EhOcorrencia && dataCompra == DataCompra);
 
     /// <summary>
     /// Indica se editar com estes dados geraria as parcelas de novo (o que descarta ajustes manuais de parcela).
@@ -129,7 +178,11 @@ public class Compra
             || mesFaturaAjustado != MesFaturaAjustado;
         var primeiroAtual = VencimentoFatura;
 
-        Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado, quantidadeParcelas);
+        var mudou = regenerar || Descricao != descricao.Trim() || CategoriaId != categoriaId;
+        var dataFuturaAceita = EhOcorrencia && dataCompra == DataCompra;
+        Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado, quantidadeParcelas,
+            permitirDataFutura: dataFuturaAceita);
+        if (EhOcorrencia && mudou) AjustadaManualmente = true;
         if (regenerar) GerarParcelas(cartao, quantidadeParcelas, recalcularPrimeiro ? null : primeiroAtual);
     }
 
@@ -190,7 +243,7 @@ public class Compra
     }
 
     private void Preencher(string descricao, Guid categoriaId, decimal valor, DateOnly dataCompra, Cartao cartao,
-        DateOnly hoje, MesDeReferencia? mesFaturaAjustado, int quantidadeParcelas)
+        DateOnly hoje, MesDeReferencia? mesFaturaAjustado, int quantidadeParcelas, bool permitirDataFutura)
     {
         if (!DescricaoValida(descricao))
             throw new ArgumentException("A descrição da compra é obrigatória.", nameof(descricao));
@@ -200,7 +253,7 @@ public class Compra
         if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
         if (Parcelamento.Validar(valor, quantidadeParcelas) is { } erroParcelas)
             throw new ArgumentException(erroParcelas.ToString(), nameof(quantidadeParcelas));
-        if (!DataCompraValida(dataCompra, hoje))
+        if (!permitirDataFutura && !DataCompraValida(dataCompra, hoje))
             throw new ArgumentException("A data da compra não pode ser futura.", nameof(dataCompra));
         if (!cartao.PertenceA(UsuarioId))
             throw new ArgumentException("O cartão é de outro usuário.", nameof(cartao));

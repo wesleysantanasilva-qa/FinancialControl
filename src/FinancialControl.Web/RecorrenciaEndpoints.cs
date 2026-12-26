@@ -1,0 +1,148 @@
+using System.Security.Claims;
+using FinancialControl.Application.Recorrencias;
+using FinancialControl.Domain.Recorrencias;
+
+namespace FinancialControl.Web;
+
+/// <param name="Tipo">"Despesa" ou "CompraCartao".</param>
+/// <param name="CartaoId">Cartão das compras recorrentes; nulo na despesa fixa.</param>
+/// <param name="ProximaOcorrencia">Primeira ocorrência de hoje em diante pela regra da recorrência; nulo se não há mais.</param>
+public record RecorrenciaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Guid CategoriaId, decimal Valor,
+    int DiaDoMes, DateOnly Inicio, DateOnly? Fim, Guid? CartaoId, DateOnly? ProximaOcorrencia)
+{
+    public static RecorrenciaDto De(Recorrencia r, DateOnly hoje) => new(r.Id, r.Tipo, r.Descricao, r.CategoriaId,
+        r.Valor, r.DiaDoMes, r.Inicio, r.Fim, r.CartaoId, r.ProximaOcorrencia(hoje));
+}
+
+/// <summary>
+/// Resposta de criar e editar: a recorrência e, quando houver, os meses (AAAA-MM) de ocorrências puladas porque
+/// cairiam numa fatura já paga, com um aviso em português.
+/// </summary>
+public record RecorrenciaSalvaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Guid CategoriaId, decimal Valor,
+    int DiaDoMes, DateOnly Inicio, DateOnly? Fim, Guid? CartaoId, DateOnly? ProximaOcorrencia,
+    IReadOnlyList<string> MesesPulados, string? Aviso)
+{
+    public static RecorrenciaSalvaDto De(ResultadoRecorrencia resultado, DateOnly hoje)
+    {
+        var r = RecorrenciaDto.De(resultado.Recorrencia!, hoje);
+        var pulados = resultado.MesesPulados.Select(m => m.ToString()).ToList();
+        var aviso = pulados.Count == 0
+            ? null
+            : $"Algumas ocorrências não foram geradas porque cairiam numa fatura já paga deste cartão: {string.Join(", ", pulados)}.";
+        return new(r.Id, r.Tipo, r.Descricao, r.CategoriaId, r.Valor, r.DiaDoMes, r.Inicio, r.Fim, r.CartaoId,
+            r.ProximaOcorrencia, pulados, aviso);
+    }
+}
+
+/// <summary>Tipo chega como texto para que um valor inválido gere mensagem em português.</summary>
+public record RecorrenciaRequest(string? Tipo, string? Descricao, Guid? CategoriaId, decimal? Valor, int? DiaDoMes,
+    DateOnly? Inicio, DateOnly? Fim, Guid? CartaoId)
+{
+    public DadosRecorrencia ParaDados() => new(Tipo, Descricao, CategoriaId, Valor, DiaDoMes, Inicio, Fim, CartaoId);
+}
+
+public static class RecorrenciaEndpoints
+{
+    public static void MapRecorrencias(this IEndpointRouteBuilder app)
+    {
+        var grupo = app.MapGroup("/recorrencias").RequireAuthorization();
+
+        grupo.MapGet("/", async (HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
+            RecorrenciaService servico, CancellationToken ct) =>
+        {
+            if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            var usuarioId = UsuarioId(user);
+            await servico.GarantirOcorrenciasAsync(usuarioId, hoje, ct);
+            var recorrencias = await servico.ListarAsync(usuarioId, ct);
+            return Results.Ok(recorrencias.Select(r => RecorrenciaDto.De(r, hoje)));
+        });
+
+        grupo.MapGet("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
+            RecorrenciaService servico, CancellationToken ct) =>
+        {
+            if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            return await servico.ObterAsync(id, UsuarioId(user), ct) is { } r
+                ? Results.Ok(RecorrenciaDto.De(r, hoje))
+                : Erro(ErroRecorrencia.NaoEncontrada);
+        });
+
+        grupo.MapPost("/", async (RecorrenciaRequest req, HttpContext http, ClaimsPrincipal user,
+            RelogioDoUsuario relogio, RecorrenciaService servico, CancellationToken ct) =>
+        {
+            if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), hoje, ct);
+            return r.Sucesso
+                ? Results.Created($"/recorrencias/{r.Recorrencia!.Id}", RecorrenciaSalvaDto.De(r, hoje))
+                : Erro(r.Erro!.Value);
+        });
+
+        grupo.MapPut("/{id:guid}", async (Guid id, RecorrenciaRequest req, HttpContext http, ClaimsPrincipal user,
+            RelogioDoUsuario relogio, RecorrenciaService servico, CancellationToken ct) =>
+        {
+            if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            var r = await servico.EditarAsync(id, UsuarioId(user), req.ParaDados(), hoje, ct);
+            return r.Sucesso ? Results.Ok(RecorrenciaSalvaDto.De(r, hoje)) : Erro(r.Erro!.Value);
+        });
+
+        grupo.MapDelete("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
+            RecorrenciaService servico, CancellationToken ct) =>
+        {
+            if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            var r = await servico.ExcluirAsync(id, UsuarioId(user), hoje, ct);
+            return r.Sucesso ? Results.NoContent() : Erro(r.Erro!.Value);
+        });
+    }
+
+    /// <summary>
+    /// Garante as ocorrências das recorrências do usuário antes de uma consulta (listas, saldo, faturas).
+    /// Sem fuso válido não garante nada: a própria consulta decide como responder.
+    /// </summary>
+    public static async Task GarantirOcorrenciasAsync(HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
+        CancellationToken ct)
+    {
+        if (relogio.HojeDe(http) is not { } hoje) return;
+        var servico = http.RequestServices.GetRequiredService<RecorrenciaService>();
+        await servico.GarantirOcorrenciasAsync(UsuarioId(user), hoje, ct);
+    }
+
+    private static string UsuarioId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier)!;
+
+    private static IResult FusoInvalido() =>
+        Results.Problem($"Fuso horário inválido no cabeçalho {RelogioDoUsuario.Cabecalho}.", statusCode: 400);
+
+    private static IResult Erro(ErroRecorrencia erro) => erro switch
+    {
+        ErroRecorrencia.NaoEncontrada => Results.Problem("Recorrência não encontrada.", statusCode: 404),
+        ErroRecorrencia.Conflito => Results.Problem(
+            "As ocorrências desta recorrência foram alteradas ao mesmo tempo por outra operação. Tente de novo.",
+            statusCode: 409),
+        _ => Results.Problem(Mensagem(erro), statusCode: 400),
+    };
+
+    private static string Mensagem(ErroRecorrencia erro) => erro switch
+    {
+        ErroRecorrencia.TipoObrigatorio => "Informe o tipo da recorrência: Despesa ou CompraCartao.",
+        ErroRecorrencia.TipoInvalido => "Tipo inválido. Use Despesa ou CompraCartao.",
+        ErroRecorrencia.TipoNaoDisponivel => "Receita fixa ainda não está disponível.",
+        ErroRecorrencia.TipoNaoPodeMudar => "O tipo da recorrência não pode ser alterado.",
+        ErroRecorrencia.DescricaoVazia => "Informe a descrição da recorrência.",
+        ErroRecorrencia.DescricaoLonga =>
+            $"A descrição deve ter no máximo {Recorrencia.TamanhoMaximoDescricao} caracteres.",
+        ErroRecorrencia.CategoriaObrigatoria => "Informe a categoria da recorrência.",
+        ErroRecorrencia.CategoriaInvalida => "Categoria inválida: escolha uma categoria de despesa.",
+        ErroRecorrencia.ValorObrigatorio => "Informe o valor da recorrência.",
+        ErroRecorrencia.ValorNaoPositivo => "O valor deve ser maior que zero.",
+        ErroRecorrencia.ValorComMaisDeDuasCasas => "O valor deve ter no máximo 2 casas decimais.",
+        ErroRecorrencia.ValorAcimaDoMaximo => "O valor está acima do máximo permitido (R$ 999.999.999.999,99).",
+        ErroRecorrencia.DiaObrigatorio => "Informe o dia do mês.",
+        ErroRecorrencia.DiaInvalido => "O dia do mês vai de 1 a 31.",
+        ErroRecorrencia.InicioObrigatorio => "Informe a data de início.",
+        ErroRecorrencia.InicioAnteriorAoMesAtual => "A data de início não pode ser anterior ao mês atual.",
+        ErroRecorrencia.InicioNaoPodeMudar => "A data de início da recorrência não pode ser alterada.",
+        ErroRecorrencia.FimAntesDoInicio => "A data de fim não pode ser anterior à data de início.",
+        ErroRecorrencia.CartaoObrigatorio => "Informe o cartão da compra recorrente.",
+        ErroRecorrencia.CartaoInvalido => "Cartão inválido: escolha um dos seus cartões.",
+        ErroRecorrencia.CartaoInativo => "Este cartão está inativo e não aceita novas compras.",
+        _ => "Não foi possível salvar a recorrência.",
+    };
+}

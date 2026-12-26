@@ -10,6 +10,8 @@ type Despesa = {
   vencimento: string
   status: Status
   dataPagamento: string | null
+  /** Recorrência que gerou a despesa (ocorrência); nulo numa despesa avulsa. */
+  recorrenciaId: string | null
 }
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -165,6 +167,7 @@ export default function Despesas() {
                   <li key={d.id}>
                     <span className="item-info">
                       <span className="item-titulo">{d.descricao}</span>
+                      {d.recorrenciaId && <>{' '}<span className="badge" data-testid="selo-recorrente">Recorrente</span></>}
                       <span className="sep">{' · '}</span>{nomeCategoria(d.categoriaId)}
                       {' · '}<span className="item-valor">{moeda.format(d.valor)}</span>
                       {' · vence '}{formatarData(d.vencimento)}

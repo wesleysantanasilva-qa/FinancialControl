@@ -31,6 +31,9 @@ public enum ErroDespesa
     ValorAcimaDoMaximo,
     VencimentoObrigatorio,
     DataPagamentoFutura,
+
+    /// <summary>Ocorrência de recorrência não é excluída sozinha: exclua ou edite a recorrência.</summary>
+    OcorrenciaDeRecorrencia,
 }
 
 /// <summary>Dados enviados ao criar ou editar uma despesa.</summary>
@@ -81,6 +84,7 @@ public class DespesaService(IDespesaRepositorio repositorio, ICategoriaRepositor
     {
         var despesa = await repositorio.ObterAsync(id, usuarioId, ct);
         if (despesa is null) return ResultadoDespesa.Falha(ErroDespesa.NaoEncontrada);
+        if (despesa.EhOcorrencia) return ResultadoDespesa.Falha(ErroDespesa.OcorrenciaDeRecorrencia);
 
         repositorio.Remover(despesa);
         await repositorio.SalvarAsync(ct);

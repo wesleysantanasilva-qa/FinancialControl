@@ -16,6 +16,9 @@ public interface IPagamentoFaturaRepositorio
     /// <summary>Algum mês de <paramref name="meses"/> tem a fatura do cartão paga?</summary>
     Task<bool> AlgumPagoAsync(Guid cartaoId, IReadOnlyCollection<MesDeReferencia> meses, CancellationToken ct = default);
 
+    /// <summary>Meses das faturas já pagas do cartão.</summary>
+    Task<List<MesDeReferencia>> MesesPagosAsync(Guid cartaoId, CancellationToken ct = default);
+
     void Adicionar(PagamentoFatura pagamento);
     void Remover(PagamentoFatura pagamento);
 

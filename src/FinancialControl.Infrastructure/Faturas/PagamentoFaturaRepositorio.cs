@@ -28,6 +28,12 @@ public class PagamentoFaturaRepositorio(AppDbContext db) : IPagamentoFaturaRepos
         return db.PagamentosFatura.AnyAsync(p => p.CartaoId == cartaoId && dias.Contains(p.MesFatura), ct);
     }
 
+    public async Task<List<MesDeReferencia>> MesesPagosAsync(Guid cartaoId, CancellationToken ct = default)
+    {
+        var dias = await db.PagamentosFatura.Where(p => p.CartaoId == cartaoId).Select(p => p.MesFatura).ToListAsync(ct);
+        return dias.Select(MesDeReferencia.De).ToList();
+    }
+
     public void Adicionar(PagamentoFatura pagamento) => db.PagamentosFatura.Add(pagamento);
 
     public void Remover(PagamentoFatura pagamento) => db.PagamentosFatura.Remove(pagamento);

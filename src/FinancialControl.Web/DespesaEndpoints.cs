@@ -7,10 +7,11 @@ namespace FinancialControl.Web;
 
 /// <summary>Status é a situação vista hoje pelo usuário: Pendente, Atrasada ou Paga.</summary>
 public record DespesaDto(Guid Id, string Descricao, Guid CategoriaId, decimal Valor, DateOnly Vencimento,
-    SituacaoDespesa Status, DateOnly? DataPagamento)
+    SituacaoDespesa Status, DateOnly? DataPagamento, Guid? RecorrenciaId, bool AjustadaManualmente)
 {
     public static DespesaDto De(Despesa d, DateOnly hoje) =>
-        new(d.Id, d.Descricao, d.CategoriaId, d.Valor, d.Vencimento, d.SituacaoEm(hoje), d.DataPagamento);
+        new(d.Id, d.Descricao, d.CategoriaId, d.Valor, d.Vencimento, d.SituacaoEm(hoje), d.DataPagamento,
+            d.RecorrenciaId, d.AjustadaManualmente);
 }
 
 public record DespesaRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Vencimento)
@@ -42,6 +43,7 @@ public static class DespesaEndpoints
                 (ano, numeroMes) = (inicio.Year, inicio.Month);
             }
 
+            await RecorrenciaEndpoints.GarantirOcorrenciasAsync(http, user, relogio, ct);
             var despesas = await servico.ListarAsync(UsuarioId(user), ano, numeroMes, ct);
             return Results.Ok(despesas.Select(d => DespesaDto.De(d, hoje)));
         });
@@ -98,6 +100,9 @@ public static class DespesaEndpoints
         });
     }
 
+    /// <summary>Ocorrência de recorrência não é excluída sozinha ("pular um mês" é melhoria futura).</summary>
+    public const string OcorrenciaDeRecorrencia = "Exclua ou edite a recorrência.";
+
     private static string UsuarioId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     private static IResult FusoInvalido() =>
@@ -106,6 +111,7 @@ public static class DespesaEndpoints
     private static IResult Erro(ErroDespesa erro) => erro switch
     {
         ErroDespesa.NaoEncontrada => Results.Problem("Despesa não encontrada.", statusCode: 404),
+        ErroDespesa.OcorrenciaDeRecorrencia => Results.Problem(OcorrenciaDeRecorrencia, statusCode: 409),
         _ => Results.Problem(Mensagem(erro), statusCode: 400),
     };
 

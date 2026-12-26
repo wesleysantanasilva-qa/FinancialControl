@@ -14,6 +14,7 @@ export default defineConfig({
       '/cartoes': 'http://localhost:5000',
       '/compras': 'http://localhost:5000',
       '/faturas': 'http://localhost:5000',
+      '/recorrencias': 'http://localhost:5000',
       '/admin': 'http://localhost:5000',
       '/health': 'http://localhost:5000',
     },
