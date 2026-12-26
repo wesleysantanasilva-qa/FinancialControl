@@ -1,10 +1,11 @@
+using FinancialControl.Application.Compras;
 using FinancialControl.Application.Despesas;
 using FinancialControl.Application.Receitas;
 using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Application.Saldos;
 
-public class SaldoService(IReceitaRepositorio receitas, IDespesaRepositorio despesas)
+public class SaldoService(IReceitaRepositorio receitas, IDespesaRepositorio despesas, ICompraRepositorio compras)
 {
     /// <summary>
     /// Saldo do mês do usuário. <paramref name="hoje"/> é a data local do usuário,
@@ -15,6 +16,7 @@ public class SaldoService(IReceitaRepositorio receitas, IDespesaRepositorio desp
     {
         var doMes = await receitas.ListarAsync(usuarioId, mes.Ano, mes.Mes, ct);
         var vencendo = await despesas.ListarAsync(usuarioId, mes.Ano, mes.Mes, ct);
-        return SaldoDoMes.Calcular(usuarioId, mes, doMes, vencendo, hoje);
+        var nasFaturas = await compras.ListarAsync(usuarioId, mes, cartaoId: null, ct);
+        return SaldoDoMes.Calcular(usuarioId, mes, doMes, vencendo, nasFaturas, hoje);
     }
 }

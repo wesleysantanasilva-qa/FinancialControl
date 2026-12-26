@@ -323,4 +323,41 @@ public class SaldoTests : IClassFixture<ApiComRelogioFixo>
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/saldo")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/saldo?mes=2026-12")).StatusCode);
     }
+
+    // ---- Faturas de cartão (US07) ----
+
+    [Fact]
+    public async Task Cenario_de_referencia_com_compra_de_250_no_cartao_da_projetado_2449_25_realizado_1799_50()
+    {
+        var client = await NovoUsuarioAsync();
+        await CenarioDeReferenciaAsync(client);
+        var cartao = await client.PostAsJsonAsync("/cartoes", new { nome = "Nubank", diaFechamento = 10, diaVencimento = 17 });
+        var cartaoId = (await cartao.Content.ReadFromJsonAsync<IdJson>())!.Id;
+        var compra = await client.PostAsJsonAsync("/compras", new
+        {
+            descricao = "Mercado", categoriaId = Moradia, valor = 250.00m, dataCompra = "2026-12-09", cartaoId,
+        });
+        Assert.Equal(HttpStatusCode.Created, compra.StatusCode);
+
+        var saldo = await client.GetFromJsonAsync<JsonElement>("/saldo?mes=2026-12");
+
+        Assert.Equal("2026-12", saldo.GetProperty("mes").GetString());
+        Assert.Equal("5000.00", saldo.GetProperty("totalReceitas").GetRawText());
+        Assert.Equal("2300.75", saldo.GetProperty("totalDespesas").GetRawText()); // a compra não é despesa avulsa
+        Assert.Equal("250.00", saldo.GetProperty("faturasCartao").GetRawText());
+        Assert.Equal("2449.25", saldo.GetProperty("saldoProjetado").GetRawText()); // 5000,00 − 2300,75 − 250,00
+        Assert.Equal("1799.50", saldo.GetProperty("saldoRealizado").GetRawText()); // não muda: fatura não é paga
+    }
+
+    [Fact]
+    public async Task Sem_compras_as_faturas_de_cartao_ficam_zero()
+    {
+        var client = await NovoUsuarioAsync();
+        await CenarioDeReferenciaAsync(client);
+
+        var saldo = await client.GetFromJsonAsync<JsonElement>("/saldo?mes=2026-12");
+
+        Assert.Equal(0m, saldo.GetProperty("faturasCartao").GetDecimal());
+        Assert.Equal(2699.25m, saldo.GetProperty("saldoProjetado").GetDecimal());
+    }
 }

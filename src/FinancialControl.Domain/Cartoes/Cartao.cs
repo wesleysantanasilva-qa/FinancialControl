@@ -11,7 +11,7 @@ public readonly record struct DatasDoCartao(DateOnly Fechamento, DateOnly Vencim
 /// <remarks>
 /// Mudar o dia de fechamento vale só para compras lançadas depois da mudança: a fatura de cada
 /// compra é definida no lançamento, com o fechamento vigente naquele momento, e não é recalculada
-/// quando o cartão é editado. (Ainda não há compras; a regra entra junto com elas.)
+/// quando o cartão é editado (ver <c>Compra</c>).
 /// </remarks>
 public class Cartao
 {
@@ -91,6 +91,26 @@ public class Cartao
     /// </summary>
     public DatasDoCartao DatasNoMes(MesDeReferencia mes) =>
         new(DiaNoMes(DiaFechamento, mes), DiaNoMes(DiaVencimento, mes));
+
+    /// <summary>
+    /// Vencimento da fatura em que entra uma compra feita em <paramref name="dataCompra"/>.
+    /// Compra antes do fechamento do mês entra na fatura que fecha nesse mês; compra no dia do fechamento
+    /// ou depois vai para a fatura seguinte. Se o dia de vencimento for menor ou igual ao de fechamento,
+    /// a fatura vence no mês seguinte ao do fechamento; senão, no mesmo mês.
+    /// Fechamento e vencimento usam <see cref="DiaNoMes"/> (dia inexistente vira o último dia do mês).
+    /// </summary>
+    public DateOnly VencimentoDaFatura(DateOnly dataCompra)
+    {
+        var mesDaCompra = MesDeReferencia.De(dataCompra);
+        var mesDoFechamento = dataCompra < DiaNoMes(DiaFechamento, mesDaCompra)
+            ? mesDaCompra
+            : mesDaCompra.SomarMeses(1);
+        var mesDoVencimento = DiaVencimento <= DiaFechamento ? mesDoFechamento.SomarMeses(1) : mesDoFechamento;
+        return DiaNoMes(DiaVencimento, mesDoVencimento);
+    }
+
+    /// <summary>Vencimento de uma fatura cujo mês foi ajustado à mão: o dia de vencimento do cartão nesse mês.</summary>
+    public DateOnly VencimentoNoMes(MesDeReferencia mesDaFatura) => DiaNoMes(DiaVencimento, mesDaFatura);
 
     /// <summary>A data do dia informado no mês, limitada ao último dia do mês.</summary>
     public static DateOnly DiaNoMes(int dia, MesDeReferencia mes)

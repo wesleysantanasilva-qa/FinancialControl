@@ -9,6 +9,7 @@ type SaldoDoMes = {
   despesasAtrasadas: number
   despesasPagas: number
   totalDespesas: number
+  faturasCartao: number
   saldoProjetado: number
   saldoRealizado: number
 }
@@ -96,11 +97,12 @@ export default function Saldo() {
               <tr><th scope="row">Despesas atrasadas</th><td data-testid="despesas-atrasadas">{moeda.format(saldo.despesasAtrasadas)}</td></tr>
               <tr><th scope="row">Despesas pagas</th><td data-testid="despesas-pagas">{moeda.format(saldo.despesasPagas)}</td></tr>
               <tr><th scope="row">Total de despesas</th><td data-testid="total-despesas">{moeda.format(saldo.totalDespesas)}</td></tr>
+              <tr><th scope="row">Faturas de cartão</th><td data-testid="faturas-cartao">{moeda.format(saldo.faturasCartao)}</td></tr>
             </tbody>
           </table>
           <p><small>
-            Projetado = total de receitas − total de despesas (inclusive atrasadas).
-            Realizado = receitas recebidas − despesas pagas.
+            Projetado = total de receitas − total de despesas (inclusive atrasadas) − faturas de cartão do mês.
+            Realizado = receitas recebidas − despesas pagas (faturas ainda não entram: não há pagamento de fatura).
           </small></p>
         </>
       )}

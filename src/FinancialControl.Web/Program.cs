@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using FinancialControl.Application.Cartoes;
 using FinancialControl.Application.Categorias;
+using FinancialControl.Application.Compras;
 using FinancialControl.Application.Despesas;
 using FinancialControl.Application.Receitas;
 using FinancialControl.Application.Saldos;
@@ -9,6 +10,7 @@ using FinancialControl.Application.Usuarios;
 using FinancialControl.Infrastructure;
 using FinancialControl.Infrastructure.Cartoes;
 using FinancialControl.Infrastructure.Categorias;
+using FinancialControl.Infrastructure.Compras;
 using FinancialControl.Infrastructure.Despesas;
 using FinancialControl.Infrastructure.Receitas;
 using FinancialControl.Infrastructure.Usuarios;
@@ -40,9 +42,11 @@ builder.Services.AddScoped<SaldoService>();
 builder.Services.AddScoped<ICartaoRepositorio, CartaoRepositorio>();
 builder.Services.AddScoped<IUsoDeCartao, UsoDeCartao>();
 builder.Services.AddScoped<CartaoService>();
+builder.Services.AddScoped<ICompraRepositorio, CompraRepositorio>();
+builder.Services.AddScoped<CompraService>();
 builder.Services.AddScoped<IContasDeUsuario, ContasDeUsuario>();
 builder.Services.AddScoped<AdminUsuariosService>();
-// Relógio próprio das despesas e do saldo (testes trocam por um fixo sem afetar o Identity).
+// Relógio próprio das despesas, das compras e do saldo (testes trocam por um fixo sem afetar o Identity).
 builder.Services.AddSingleton(new RelogioDoUsuario(TimeProvider.System));
 builder.Services
     .AddIdentityApiEndpoints<IdentityUser>(o => o.User.RequireUniqueEmail = true)
@@ -93,6 +97,7 @@ app.MapReceitas();
 app.MapDespesas();
 app.MapSaldo();
 app.MapCartoes();
+app.MapCompras();
 app.MapAdminUsuarios();
 
 app.Run();
