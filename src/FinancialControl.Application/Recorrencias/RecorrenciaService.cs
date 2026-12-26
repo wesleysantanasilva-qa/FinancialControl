@@ -97,8 +97,10 @@ public sealed record ResultadoRecorrencia(Recorrencia? Recorrencia, ErroRecorren
 /// </summary>
 /// <remarks>
 /// Geração: as ocorrências existem do mês do início até o mês atual + <see cref="Recorrencia.MesesDaJanela"/>
-/// (inclusive). Nunca é gerada ocorrência em mês anterior ao mês atual: um mês que ficou sem ocorrência
-/// (cartão inativo, fatura paga) não é preenchido depois que passou. Compra recorrente com cartão inativo não
+/// (inclusive). Na criação, a partir do início (que não é anterior ao mês atual). Na edição e na garantia sob
+/// demanda, só ocorrências com data DEPOIS de hoje: um mês que ficou sem ocorrência (futura removida pela edição
+/// com um dia que já passou, cartão inativo, fatura paga) não é preenchido com data de hoje ou do passado.
+/// Compra recorrente com cartão inativo não
 /// gera; ocorrência que cairia numa fatura já paga é pulada.
 /// </remarks>
 public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaRepositorio categorias,
@@ -156,7 +158,8 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
             else if (compra.MesOcorrencia is { } mes) mantidos.Add(mes);
         }
 
-        var geracao = await GerarAsync(recorrencia, mantidos, hoje, v.Cartao, ct);
+        // Se o novo dia já passou neste mês, a futura removida não é substituída: a próxima é a do mês seguinte.
+        var geracao = await GerarAsync(recorrencia, mantidos, hoje, v.Cartao, ct, somenteDepoisDeHoje: true);
         if (!await repositorio.SalvarAsync(ct)) return ResultadoRecorrencia.Falha(ErroRecorrencia.Conflito);
         return ResultadoRecorrencia.Ok(recorrencia, geracao.Pulados);
     }
@@ -208,7 +211,7 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         {
             var cartao = doUsuario.FirstOrDefault(c => c.Id == recorrencia.CartaoId);
             var existentes = gerados.GetValueOrDefault(recorrencia.Id) ?? [];
-            criadas += (await GerarAsync(recorrencia, existentes, hoje, cartao, ct)).Criadas;
+            criadas += (await GerarAsync(recorrencia, existentes, hoje, cartao, ct, somenteDepoisDeHoje: true)).Criadas;
         }
 
         if (criadas == 0) return 0;
@@ -223,8 +226,12 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
     /// <summary>
     /// Gera as ocorrências que faltam do mês atual até o fim da janela, fora dos meses <paramref name="existentes"/>.
     /// </summary>
+    /// <param name="somenteDepoisDeHoje">
+    /// Edição e garantia sob demanda: não gera ocorrência com data de hoje ou anterior. Na criação (falso), gera
+    /// desde o início, inclusive as deste mês que já passaram.
+    /// </param>
     private async Task<Geracao> GerarAsync(Recorrencia recorrencia, ISet<MesDeReferencia> existentes, DateOnly hoje,
-        Cartao? cartao, CancellationToken ct)
+        Cartao? cartao, CancellationToken ct, bool somenteDepoisDeHoje = false)
     {
         var pulados = new List<MesDeReferencia>();
         var criadas = 0;
@@ -234,6 +241,7 @@ public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaR
         foreach (var (mes, data) in recorrencia.Ocorrencias(MesDeReferencia.De(hoje), Recorrencia.LimiteDaJanela(hoje)))
         {
             if (existentes.Contains(mes)) continue;
+            if (somenteDepoisDeHoje && data <= hoje) continue;
             switch (recorrencia.Tipo)
             {
                 case TipoRecorrencia.Despesa:

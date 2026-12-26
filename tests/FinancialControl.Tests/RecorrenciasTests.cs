@@ -367,6 +367,43 @@ public class RecorrenciasTests : IClassFixture<ApiComRelogioFixo>
     }
 
     [Fact]
+    public async Task Editar_dia_25_para_dia_5_com_hoje_20_03_remove_a_de_marco_sem_recriar_e_a_proxima_e_05_04()
+    {
+        var client = await NovoUsuarioAsync();
+        var r = await CriarAsync(client, CorpoDespesa(valor: 100.00m, dia: 25, inicio: "2027-01-25"));
+        Hoje("2027-03-20");
+        Assert.Equal([D("2027-03-25")], (await DespesasAsync(client, "2027-03")).Select(d => d.Vencimento));
+
+        var editada = await client.PutAsJsonAsync($"/recorrencias/{r.Id}", CorpoDespesa(valor: 100.00m, dia: 5, inicio: "2027-01-25"));
+
+        Assert.Equal(HttpStatusCode.OK, editada.StatusCode);
+        // As consultas seguintes (que garantem as ocorrências) também não recriam a de março.
+        Assert.Empty(await DespesasAsync(client, "2027-03"));
+        Assert.Empty(await DespesasAsync(client, "2027-03"));
+        Assert.Equal(0.00m, (await SaldoAsync(client, "2027-03")).TotalDespesas);
+        var ocorrencias = await OcorrenciasDeDespesaAsync(client, r.Id);
+        Assert.Equal([D("2027-01-25"), D("2027-02-25"), D("2027-04-05"), D("2027-05-05")],
+            ocorrencias.Take(4).Select(d => d.Vencimento));
+        Assert.Equal(26, ocorrencias.Count); // jan e fev/2027 + abril/2027 a março/2029
+        var lida = await client.GetFromJsonAsync<RecorrenciaJson>($"/recorrencias/{r.Id}");
+        Assert.Equal(D("2027-04-05"), lida!.ProximaOcorrencia);
+    }
+
+    [Fact]
+    public async Task Editar_para_o_dia_de_hoje_nao_gera_ocorrencia_hoje_e_a_proxima_e_no_mes_seguinte()
+    {
+        var client = await NovoUsuarioAsync();
+        var r = await CriarAsync(client, CorpoDespesa(valor: 100.00m, dia: 25, inicio: "2027-01-25"));
+        Hoje("2027-03-20");
+
+        var editada = await client.PutAsJsonAsync($"/recorrencias/{r.Id}", CorpoDespesa(valor: 100.00m, dia: 20, inicio: "2027-01-25"));
+
+        Assert.Equal(HttpStatusCode.OK, editada.StatusCode);
+        Assert.Empty(await DespesasAsync(client, "2027-03"));
+        Assert.Equal([D("2027-04-20")], (await DespesasAsync(client, "2027-04")).Select(d => d.Vencimento));
+    }
+
+    [Fact]
     public async Task Editar_com_fim_remove_as_futuras_depois_do_fim()
     {
         var (client, id) = await CenarioDeEdicaoAsync();
