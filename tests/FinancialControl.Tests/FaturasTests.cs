@@ -584,7 +584,7 @@ public class FaturasTests : IClassFixture<ApiComRelogioFixo>
 
         await AssertErroAsync(r, HttpStatusCode.Conflict,
             "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
-            "ou desfaça o pagamento dessa fatura antes.");
+            "ou desfaça o pagamento dessa fatura antes. A próxima fatura em aberto vence em 17/01/2027.");
         Assert.Equal(83.34m, (await FaturaAsync(client, "2026-12", cartao)).Valor);
     }
 

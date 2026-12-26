@@ -1,7 +1,9 @@
 using FinancialControl.Application.Categorias;
+using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Categorias;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
 
 namespace FinancialControl.Application.Despesas;
 
@@ -32,6 +34,9 @@ public enum ErroDespesa
     VencimentoObrigatorio,
     DataPagamentoFutura,
 
+    /// <summary>"Repetir todo mês" recusado: o motivo está em <see cref="ResultadoDespesa.Repeticao"/>.</summary>
+    Repeticao,
+
     /// <summary>Ocorrência de recorrência não é excluída sozinha: exclua ou edite a recorrência.</summary>
     OcorrenciaDeRecorrencia,
 }
@@ -39,14 +44,17 @@ public enum ErroDespesa
 /// <summary>Dados enviados ao criar ou editar uma despesa.</summary>
 public sealed record DadosDespesa(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Vencimento);
 
-public sealed record ResultadoDespesa(Despesa? Despesa, ErroDespesa? Erro)
+/// <param name="Repeticao">Motivo da recusa de "Repetir todo mês" (com <see cref="ErroDespesa.Repeticao"/>).</param>
+public sealed record ResultadoDespesa(Despesa? Despesa, ErroDespesa? Erro, FalhaRepeticao? Repeticao = null)
 {
     public bool Sucesso => Erro is null;
     public static ResultadoDespesa Ok(Despesa? despesa = null) => new(despesa, null);
     public static ResultadoDespesa Falha(ErroDespesa erro) => new(null, erro);
+    public static ResultadoDespesa Falha(FalhaRepeticao falha) => new(null, ErroDespesa.Repeticao, falha);
 }
 
-public class DespesaService(IDespesaRepositorio repositorio, ICategoriaRepositorio categorias)
+public class DespesaService(IDespesaRepositorio repositorio, ICategoriaRepositorio categorias,
+    RecorrenciaService recorrencias)
 {
     public Task<List<Despesa>> ListarAsync(string usuarioId, int? ano = null, int? mes = null,
         CancellationToken ct = default) =>
@@ -55,13 +63,34 @@ public class DespesaService(IDespesaRepositorio repositorio, ICategoriaRepositor
     public Task<Despesa?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default) =>
         repositorio.ObterAsync(id, usuarioId, ct);
 
-    public async Task<ResultadoDespesa> CriarAsync(string usuarioId, DadosDespesa dados, CancellationToken ct = default)
+    public Task<ResultadoDespesa> CriarAsync(string usuarioId, DadosDespesa dados, CancellationToken ct = default) =>
+        CriarAsync(usuarioId, dados, DadosRepeticao.Nenhuma, hoje: null, ct);
+
+    /// <summary>
+    /// Cria a despesa (pendente). Com "Repetir todo mês" (<paramref name="repeticao"/>), ela é a primeira ocorrência
+    /// de uma despesa fixa criada na mesma operação (ver <see cref="RegrasDeRepeticao.Validar"/>).
+    /// <paramref name="hoje"/> (data local do usuário) é obrigatório quando algum campo de repetição vem preenchido.
+    /// </summary>
+    public async Task<ResultadoDespesa> CriarAsync(string usuarioId, DadosDespesa dados, DadosRepeticao repeticao,
+        DateOnly? hoje, CancellationToken ct = default)
     {
         if (await ValidarAsync(usuarioId, dados, ct) is { } erro)
             return ResultadoDespesa.Falha(erro);
 
         var despesa = Despesa.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
             dados.Vencimento!.Value);
+
+        if (repeticao.TemAlgumCampo)
+        {
+            var dia = hoje ?? throw new ArgumentNullException(nameof(hoje), "Hoje é obrigatório para repetir.");
+            var (regras, falha) = RegrasDeRepeticao.Validar(TipoRecorrencia.Despesa, repeticao, despesa.Vencimento, dia);
+            if (falha is not null) return ResultadoDespesa.Falha(falha);
+            if (await recorrencias.CriarComPrimeiraOcorrenciaAsync(despesa, regras!, repeticao.RepetirAte, dia, ct)
+                is { } conflito)
+                return ResultadoDespesa.Falha(conflito);
+            return ResultadoDespesa.Ok(despesa);
+        }
+
         repositorio.Adicionar(despesa);
         await repositorio.SalvarAsync(ct);
         return ResultadoDespesa.Ok(despesa);

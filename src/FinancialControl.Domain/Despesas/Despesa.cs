@@ -71,6 +71,21 @@ public class Despesa
         return despesa;
     }
 
+    /// <summary>
+    /// Liga esta despesa nova (criada com "Repetir todo mês") à <paramref name="recorrencia"/> como a ocorrência do
+    /// <paramref name="mes"/>. Não fica ajustada manualmente: a edição da recorrência a trata como as geradas.
+    /// </summary>
+    public void VincularComoPrimeiraOcorrencia(Recorrencia recorrencia, MesDeReferencia mes)
+    {
+        if (recorrencia.Tipo != TipoRecorrencia.Despesa)
+            throw new InvalidOperationException("Só recorrência de despesa gera despesas.");
+        if (!recorrencia.PertenceA(UsuarioId)) throw new ArgumentException("Recorrência de outro usuário.", nameof(recorrencia));
+        if (EhOcorrencia) throw new InvalidOperationException("A despesa já é ocorrência de uma recorrência.");
+        RecorrenciaId = recorrencia.Id;
+        MesOcorrencia = mes;
+        AjustadaManualmente = false;
+    }
+
     /// <summary>Tira o vínculo com a recorrência: a despesa vira um registro normal.</summary>
     public void Desvincular()
     {

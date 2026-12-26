@@ -71,6 +71,21 @@ public class Receita
         return receita;
     }
 
+    /// <summary>
+    /// Liga esta receita nova (criada com "Repetir todo mês") à <paramref name="recorrencia"/> como a ocorrência do
+    /// <paramref name="mes"/>. Mantém o status e o mês de referência escolhidos; não fica ajustada manualmente.
+    /// </summary>
+    public void VincularComoPrimeiraOcorrencia(Recorrencia recorrencia, MesDeReferencia mes)
+    {
+        if (recorrencia.Tipo != TipoRecorrencia.Receita)
+            throw new InvalidOperationException("Só recorrência de receita gera receitas.");
+        if (!recorrencia.PertenceA(UsuarioId)) throw new ArgumentException("Recorrência de outro usuário.", nameof(recorrencia));
+        if (EhOcorrencia) throw new InvalidOperationException("A receita já é ocorrência de uma recorrência.");
+        RecorrenciaId = recorrencia.Id;
+        MesOcorrencia = mes;
+        AjustadaManualmente = false;
+    }
+
     /// <summary>Tira o vínculo com a recorrência: a receita vira um registro normal.</summary>
     public void Desvincular()
     {

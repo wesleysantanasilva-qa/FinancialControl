@@ -75,6 +75,21 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
             .ToDictionary(g => g.Key, g => g.Min(o => o.Data));
     }
 
+    public async Task<Dictionary<Guid, DateOnly>> ProximasFaturasGravadasAsync(string usuarioId, DateOnly hoje,
+        Guid? recorrenciaId = null, CancellationToken ct = default)
+    {
+        var compras = await db.Compras
+            .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null && c.DataCompra >= hoje
+                && (recorrenciaId == null || c.RecorrenciaId == recorrenciaId))
+            .Include(c => c.Parcelas)
+            .AsSplitQuery()
+            .AsNoTracking()
+            .ToListAsync(ct);
+        return compras
+            .GroupBy(c => c.RecorrenciaId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.DataCompra).ThenBy(c => c.Id).First().VencimentoFatura);
+    }
+
     public void Adicionar(Recorrencia recorrencia) => db.Recorrencias.Add(recorrencia);
 
     public void Remover(Recorrencia recorrencia) => db.Recorrencias.Remove(recorrencia);

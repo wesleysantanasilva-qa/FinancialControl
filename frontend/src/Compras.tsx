@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import CamposRepeticao, { ErroDoCampo } from './Repeticao'
+import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
 type Cartao = { id: string; nome: string; diaFechamento: number; diaVencimento: number; ativo: boolean }
@@ -73,17 +75,27 @@ function lerInteiro(texto: string): number | null {
 
 const FORM_VAZIO = { descricao: '', categoriaId: '', valor: '', dataCompra: hoje(), cartaoId: '', mesFatura: '', parcelas: '1' }
 
-export default function Compras() {
+/** Erros da API mostrados junto do campo (os demais vão para o aviso do topo). */
+const CAMPOS_COM_ERRO = ['dataCompra', 'quantidadeParcelas', 'repetirAte']
+
+export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorrencia?: (id: string) => void }) {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [cartoes, setCartoes] = useState<Cartao[]>([])
   const [compras, setCompras] = useState<Compra[]>([])
   const [mes, setMes] = useState('')
   const [filtroCartao, setFiltroCartao] = useState('')
   const [form, setForm] = useState(FORM_VAZIO)
+  const [repeticao, setRepeticao] = useState(REPETICAO_VAZIA)
   const [editando, setEditando] = useState<Compra | null>(null)
   const [abertas, setAbertas] = useState<Set<string>>(new Set())
   const [ajuste, setAjuste] = useState<Ajuste | null>(null)
   const [erro, setErro] = useState('')
+  const [erroCampo, setErroCampo] = useState<ErroDaApi | null>(null)
+  const erroDe = (campo: string) => (erroCampo?.campo === campo ? erroCampo.mensagem : undefined)
+
+  // Só compra à vista repete todo mês: com mais de 1 parcela a caixa fica desabilitada; marcá-la trava em 1.
+  const parcelasDigitadas = lerInteiro(form.parcelas)
+  const formParcelado = parcelasDigitadas !== null && !Number.isNaN(parcelasDigitadas) && parcelasDigitadas > 1
 
   // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga sem filtro
   // terminando depois da filtrada pelo mês) é descartada, para não sobrescrever a lista com dados de outro filtro.
@@ -122,11 +134,19 @@ export default function Compras() {
 
   function limpar() {
     setForm({ ...FORM_VAZIO, dataCompra: hoje() })
+    setRepeticao(REPETICAO_VAZIA)
+    setErroCampo(null)
     setEditando(null)
+  }
+
+  function alterarRepeticao(nova: typeof repeticao) {
+    if (nova.repetir && !repeticao.repetir) alterar('parcelas', '1')
+    setRepeticao(nova)
   }
 
   async function salvar() {
     setErro('')
+    setErroCampo(null)
     const valor = lerValor(form.valor)
     if (Number.isNaN(valor)) return setErro('Informe um valor numérico.')
     const quantidadeParcelas = lerInteiro(form.parcelas)
@@ -141,10 +161,14 @@ export default function Compras() {
       mesFatura: form.mesFatura || null,
       quantidadeParcelas,
     }
+    // "Repetir todo mês" só existe ao criar; na compra, só no dia fixo (a regra do dia não é enviada).
     const resposta = editando
       ? await api(`/compras/${editando.id}`, 'PUT', corpo)
-      : await api('/compras', 'POST', corpo)
-    if (!resposta.ok) return setErro(await mensagemDeErro(resposta))
+      : await api('/compras', 'POST', { ...corpo, ...camposDaRepeticao(repeticao, false) })
+    if (!resposta.ok) {
+      const falha = await lerErro(resposta)
+      return falha.campo && CAMPOS_COM_ERRO.includes(falha.campo) ? setErroCampo(falha) : setErro(falha.mensagem)
+    }
     limpar()
     await carregar()
   }
@@ -159,6 +183,8 @@ export default function Compras() {
 
   function comecarEdicao(c: Compra) {
     setErro('')
+    setErroCampo(null)
+    setRepeticao(REPETICAO_VAZIA)
     setEditando(c)
     setForm({
       descricao: c.descricao,
@@ -256,6 +282,10 @@ export default function Compras() {
                       )}
                       <button type="button" aria-label={`Editar ${c.descricao}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
                       <button type="button" aria-label={`Excluir ${c.descricao}`} onClick={() => excluir(c.id)}>Excluir</button>
+                      {c.recorrenciaId && aoGerenciarRecorrencia && (
+                        <>{' '}<button type="button" aria-label={`Gerenciar recorrência de ${c.descricao}`}
+                          onClick={() => aoGerenciarRecorrencia(c.recorrenciaId!)}>Gerenciar recorrência</button></>
+                      )}
                     </span>
                     {aberta && (
                       <ul id={`parcelas-${c.id}`} aria-label={`Parcelas de ${c.descricao}`} className="parcelas">
@@ -325,10 +355,24 @@ export default function Compras() {
         </p>
         <p><label>Valor (R$) <input inputMode="decimal" value={form.valor} onChange={(e) => alterar('valor', e.target.value)} /></label></p>
         <p>
-          <label>Parcelas <input type="number" inputMode="numeric" min={1} max={48} step={1} value={form.parcelas} onChange={(e) => alterar('parcelas', e.target.value)} /></label>{' '}
+          <label>Parcelas <input type="number" inputMode="numeric" min={1} max={48} step={1} value={form.parcelas} onChange={(e) => alterar('parcelas', e.target.value)}
+            disabled={!editando && repeticao.repetir}
+            aria-invalid={erroDe('quantidadeParcelas') ? true : undefined}
+            aria-describedby={[!editando && repeticao.repetir ? 'dica-compra-parcelas-travadas' : '',
+              erroDe('quantidadeParcelas') ? 'erro-compra-parcelas' : ''].join(' ').trim() || undefined} /></label>{' '}
           <small>1 = à vista; até 48.</small>
+          {!editando && repeticao.repetir && (
+            <small id="dica-compra-parcelas-travadas">Compra que repete todo mês é sempre à vista.</small>
+          )}
+          <ErroDoCampo id="erro-compra-parcelas" mensagem={erroDe('quantidadeParcelas')} />
         </p>
-        <p><label>Data da compra <input type="date" value={form.dataCompra} max={hoje()} onChange={(e) => alterar('dataCompra', e.target.value)} /></label></p>
+        <p>
+          <label>Data da compra <input type="date" value={form.dataCompra} max={hoje()} onChange={(e) => alterar('dataCompra', e.target.value)}
+            aria-invalid={erroDe('dataCompra') ? true : undefined}
+            aria-describedby={erroDe('dataCompra') ? 'erro-compra-data' : undefined} /></label>
+          {!editando && repeticao.repetir && <small>Para repetir todo mês, a data deve ser no mês atual.</small>}
+          <ErroDoCampo id="erro-compra-data" mensagem={erroDe('dataCompra')} />
+        </p>
         <p>
           <label>Cartão{' '}
             <select value={form.cartaoId} onChange={(e) => alterar('cartaoId', e.target.value)}>
@@ -343,6 +387,11 @@ export default function Compras() {
           <label>Mês da fatura (opcional) <input type="month" value={form.mesFatura} onChange={(e) => alterar('mesFatura', e.target.value)} /></label>{' '}
           <small>Deixe vazio para calcular pelo fechamento do cartão.</small>
         </p>
+        {!editando && (
+          <CamposRepeticao id="repeticao-compra" valor={repeticao} aoMudar={alterarRepeticao} data={form.dataCompra}
+            comRegra={false} desabilitadoPor={formParcelado && !repeticao.repetir ? 'Não disponível em compra parcelada' : undefined}
+            erroAte={erroDe('repetirAte')} />
+        )}
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar compra'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>

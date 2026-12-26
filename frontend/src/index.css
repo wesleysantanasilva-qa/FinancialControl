@@ -205,6 +205,52 @@ form > button {
   justify-self: start;
 }
 
+/* ---------- "Repetir todo mês" nos formulários ---------- */
+
+.repeticao {
+  display: grid;
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--raio-campo);
+}
+
+.repeticao > p {
+  display: grid;
+  gap: 6px;
+}
+
+.campo-caixa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.campo-caixa input[type="checkbox"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--brand);
+  cursor: inherit;
+}
+
+.campo-caixa:has(input:disabled) {
+  cursor: not-allowed;
+  color: var(--muted);
+}
+
+/* Destaque da recorrência aberta por "Gerenciar recorrência". */
+.lista > li.destacado {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+  border-radius: var(--raio-campo);
+}
+
 /* ---------- Avisos ---------- */
 
 [role="alert"] {
@@ -213,6 +259,18 @@ form > button {
   background: var(--neg-soft);
   color: var(--neg);
   font-weight: 600;
+}
+
+/* Erro junto do campo (ex.: "Último dia útil" com a data errada): mais compacto que o aviso do topo. */
+.erro-campo,
+.erro-campo[role="alert"] {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+input[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: var(--neg);
 }
 
 [role="status"] {

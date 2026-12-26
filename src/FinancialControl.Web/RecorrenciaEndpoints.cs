@@ -13,13 +13,18 @@ namespace FinancialControl.Web;
 /// A ocorrência gravada de menor data de hoje em diante; sem nenhuma gravada, a primeira pela regra (ex.: início além
 /// da janela). Nulo se não há mais.
 /// </param>
+/// <param name="ProximaFaturaVencimento">
+/// Só na compra recorrente: vencimento da fatura da próxima ocorrência gravada (com um eventual ajuste manual) ou,
+/// sem nenhuma gravada, calculado pela regra de fatura do cartão. Nulo nos outros tipos ou sem próxima ocorrência.
+/// </param>
 public record RecorrenciaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Guid CategoriaId, decimal Valor,
     RegraDoDia RegraDoDia, int? DiaDoMes, ReferenciaDaReceita? MesDeReferencia, DateOnly Inicio, DateOnly? Fim,
-    Guid? CartaoId, DateOnly? ProximaOcorrencia)
+    Guid? CartaoId, DateOnly? ProximaOcorrencia, DateOnly? ProximaFaturaVencimento = null)
 {
-    public static RecorrenciaDto De(Recorrencia r, DateOnly? proxima) => new(r.Id, r.Tipo, r.Descricao, r.CategoriaId,
-        r.Valor, r.RegraDoDia, r.DiaDoMes, r.Tipo == TipoRecorrencia.Receita ? r.ReferenciaDaReceita : null, r.Inicio,
-        r.Fim, r.CartaoId, proxima);
+    public static RecorrenciaDto De(Recorrencia r, DateOnly? proxima, DateOnly? proximaFatura = null) => new(r.Id,
+        r.Tipo, r.Descricao, r.CategoriaId, r.Valor, r.RegraDoDia, r.DiaDoMes,
+        r.Tipo == TipoRecorrencia.Receita ? r.ReferenciaDaReceita : null, r.Inicio, r.Fim, r.CartaoId, proxima,
+        proximaFatura);
 }
 
 /// <summary>
@@ -28,17 +33,18 @@ public record RecorrenciaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Gu
 /// </summary>
 public record RecorrenciaSalvaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Guid CategoriaId, decimal Valor,
     RegraDoDia RegraDoDia, int? DiaDoMes, ReferenciaDaReceita? MesDeReferencia, DateOnly Inicio, DateOnly? Fim,
-    Guid? CartaoId, DateOnly? ProximaOcorrencia, IReadOnlyList<string> MesesPulados, string? Aviso)
+    Guid? CartaoId, DateOnly? ProximaOcorrencia, IReadOnlyList<string> MesesPulados, string? Aviso,
+    DateOnly? ProximaFaturaVencimento = null)
 {
-    public static RecorrenciaSalvaDto De(ResultadoRecorrencia resultado, DateOnly? proxima)
+    public static RecorrenciaSalvaDto De(ResultadoRecorrencia resultado, (DateOnly? Data, DateOnly? Fatura) proxima)
     {
-        var r = RecorrenciaDto.De(resultado.Recorrencia!, proxima);
+        var r = RecorrenciaDto.De(resultado.Recorrencia!, proxima.Data, proxima.Fatura);
         var pulados = resultado.MesesPulados.Select(m => m.ToString()).ToList();
         var aviso = pulados.Count == 0
             ? null
             : $"Algumas ocorrências não foram geradas porque cairiam numa fatura já paga deste cartão: {string.Join(", ", pulados)}.";
         return new(r.Id, r.Tipo, r.Descricao, r.CategoriaId, r.Valor, r.RegraDoDia, r.DiaDoMes, r.MesDeReferencia,
-            r.Inicio, r.Fim, r.CartaoId, r.ProximaOcorrencia, pulados, aviso);
+            r.Inicio, r.Fim, r.CartaoId, r.ProximaOcorrencia, pulados, aviso, r.ProximaFaturaVencimento);
     }
 }
 
@@ -67,7 +73,9 @@ public static class RecorrenciaEndpoints
             await servico.GarantirOcorrenciasAsync(usuarioId, hoje, ct);
             var recorrencias = await servico.ListarAsync(usuarioId, ct);
             var proximas = await servico.ProximasOcorrenciasAsync(usuarioId, recorrencias, hoje, ct: ct);
-            return Results.Ok(recorrencias.Select(r => RecorrenciaDto.De(r, proximas[r.Id])));
+            var faturas = await servico.ProximasFaturasAsync(usuarioId, recorrencias, proximas, hoje, ct: ct);
+            return Results.Ok(recorrencias.Select(r =>
+                RecorrenciaDto.De(r, proximas[r.Id], faturas.GetValueOrDefault(r.Id))));
         });
 
         grupo.MapGet("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
@@ -75,7 +83,8 @@ public static class RecorrenciaEndpoints
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
             if (await servico.ObterAsync(id, UsuarioId(user), ct) is not { } r) return Erro(ErroRecorrencia.NaoEncontrada);
-            return Results.Ok(RecorrenciaDto.De(r, await ProximaAsync(servico, user, r, hoje, ct)));
+            var (proxima, fatura) = await ProximaAsync(servico, user, r, hoje, ct);
+            return Results.Ok(RecorrenciaDto.De(r, proxima, fatura));
         });
 
         grupo.MapPost("/", async (RecorrenciaRequest req, HttpContext http, ClaimsPrincipal user,
@@ -120,10 +129,18 @@ public static class RecorrenciaEndpoints
         await servico.GarantirOcorrenciasAsync(UsuarioId(user), hoje, ct);
     }
 
-    /// <summary>Próxima ocorrência de uma recorrência: a gravada de hoje em diante ou, sem ela, pela regra.</summary>
-    private static async Task<DateOnly?> ProximaAsync(RecorrenciaService servico, ClaimsPrincipal user,
-        Recorrencia recorrencia, DateOnly hoje, CancellationToken ct) =>
-        (await servico.ProximasOcorrenciasAsync(UsuarioId(user), [recorrencia], hoje, recorrencia.Id, ct))[recorrencia.Id];
+    /// <summary>
+    /// Próxima ocorrência de uma recorrência (a gravada de hoje em diante ou, sem ela, pela regra) e, na compra
+    /// recorrente, o vencimento da fatura dela.
+    /// </summary>
+    private static async Task<(DateOnly? Data, DateOnly? Fatura)> ProximaAsync(RecorrenciaService servico,
+        ClaimsPrincipal user, Recorrencia recorrencia, DateOnly hoje, CancellationToken ct)
+    {
+        var usuarioId = UsuarioId(user);
+        var proximas = await servico.ProximasOcorrenciasAsync(usuarioId, [recorrencia], hoje, recorrencia.Id, ct);
+        var faturas = await servico.ProximasFaturasAsync(usuarioId, [recorrencia], proximas, hoje, recorrencia.Id, ct);
+        return (proximas[recorrencia.Id], faturas.GetValueOrDefault(recorrencia.Id));
+    }
 
     private static string UsuarioId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier)!;
 

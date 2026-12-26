@@ -99,7 +99,7 @@ public class RecorrenciasTests : PageTest
     {
         await Botao("Despesas").ClickAsync();
         await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Despesas", Exact = true })).ToBeVisibleAsync();
-        await Page.GetByLabel("Mês").FillAsync(Mes(mes));
+        await Page.GetByLabel("Mês", new() { Exact = true }).FillAsync(Mes(mes));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public class RecorrenciasTests : PageTest
         // A de hoje não muda; a do mês que vem (futura) passa a 120,00.
         await AbrirDespesasNoMesAsync(Hoje);
         await Expect(ItemNa("Lista de despesas", "Internet")).ToContainTextAsync("R$ 100,00");
-        await Page.GetByLabel("Mês").FillAsync(Mes(MesQueVem));
+        await Page.GetByLabel("Mês", new() { Exact = true }).FillAsync(Mes(MesQueVem));
         var futura = ItemNa("Lista de despesas", "Internet");
         await Expect(futura).ToContainTextAsync("R$ 120,00");
         await Expect(futura.GetByTestId("selo-recorrente")).ToHaveTextAsync("Recorrente");
@@ -201,7 +201,7 @@ public class RecorrenciasTests : PageTest
         var despesa = ItemNa("Lista de despesas", "Internet");
         await Expect(despesa).ToContainTextAsync("R$ 100,00");
         await Expect(despesa.GetByTestId("selo-recorrente")).ToHaveCountAsync(0);
-        await Page.GetByLabel("Mês").FillAsync(Mes(MesQueVem));
+        await Page.GetByLabel("Mês", new() { Exact = true }).FillAsync(Mes(MesQueVem));
         await Expect(Page.GetByText("Nenhuma despesa neste mês.")).ToBeVisibleAsync();
 
         // A compra de hoje fica na fatura do mês que vem; a de daqui a um mês (fatura seguinte) some.

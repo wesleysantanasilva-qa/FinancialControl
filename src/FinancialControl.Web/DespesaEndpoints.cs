@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using FinancialControl.Application.Despesas;
+using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Despesas;
 
 namespace FinancialControl.Web;
@@ -14,9 +15,17 @@ public record DespesaDto(Guid Id, string Descricao, Guid CategoriaId, decimal Va
             d.RecorrenciaId, d.AjustadaManualmente);
 }
 
-public record DespesaRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Vencimento)
+/// <summary>
+/// Só no POST: <paramref name="RepetirTodoMes"/> verdadeiro cria uma despesa fixa da qual esta despesa é a primeira
+/// ocorrência; <paramref name="RegraDoDia"/> ("DiaFixo", padrão, ou "UltimoDiaUtil") e <paramref name="RepetirAte"/>
+/// (fim opcional).
+/// </summary>
+public record DespesaRequest(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? Vencimento,
+    bool? RepetirTodoMes = null, string? RegraDoDia = null, DateOnly? RepetirAte = null)
 {
     public DadosDespesa ParaDados() => new(Descricao, CategoriaId, Valor, Vencimento);
+
+    public DadosRepeticao ParaRepeticao() => new(RepetirTodoMes, RegraDoDia, RepetirAte);
 }
 
 /// <summary>Data do pagamento opcional: sem ela, vale hoje (data local do usuário).</summary>
@@ -61,16 +70,17 @@ public static class DespesaEndpoints
             DespesaService servico, CancellationToken ct) =>
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
-            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), ct);
+            var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), req.ParaRepeticao(), hoje, ct);
             return r.Sucesso
                 ? Results.Created($"/despesas/{r.Despesa!.Id}", DespesaDto.De(r.Despesa, hoje))
-                : Erro(r.Erro!.Value);
+                : r.Repeticao is { } falha ? RepeticaoEndpoints.Erro(falha, "vencimento") : Erro(r.Erro!.Value);
         });
 
         grupo.MapPut("/{id:guid}", async (Guid id, DespesaRequest req, HttpContext http, ClaimsPrincipal user,
             RelogioDoUsuario relogio, DespesaService servico, CancellationToken ct) =>
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
+            if (req.ParaRepeticao().TemAlgumCampo) return RepeticaoEndpoints.SoNoPost();
             var r = await servico.EditarAsync(id, UsuarioId(user), req.ParaDados(), ct);
             return r.Sucesso ? Results.Ok(DespesaDto.De(r.Despesa!, hoje)) : Erro(r.Erro!.Value);
         });
