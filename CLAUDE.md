@@ -148,6 +148,20 @@ Os passos 3 a 5 podem ser trocados por `.\scripts\dev-iniciar.ps1 -SemNavegador`
   - Na tela de Recorrências, a compra no cartão mostra o cartão e "próxima fatura vence em dd/MM/aaaa" (vencimento gravado na próxima ocorrência; sem ocorrência gravada, calculado pela regra da fatura).
 - **Estorno:** vira crédito na fatura aberta, sem alterar faturas pagas. Parcelas ainda não faturadas são removidas. A compra permanece no histórico como estornada.
 - **Comprometimento da renda:** consumo = (despesas + faturas do mês) ÷ total de receitas do mês (previstas + recebidas); investimentos = aportes ÷ total de receitas do mês (previstas + recebidas), mostrado à parte. Sem receita no mês, mostra "sem receita cadastrada".
+- **Planejamento mensal (painel do Início, `GET /planejamento?mes=AAAA-MM`):** regras no Domain (`Domain/Planejamento`), resumo calculado por uma só função (`PlanejamentoService.ResumirAsync`) para o mês e o anterior.
+  1. Total de receitas = previstas + recebidas, pelo mês de referência (como o /saldo).
+  2. Consumo = despesas do mês (qualquer situação, avulsas e de recorrência, pelo vencimento) + valor total das faturas que vencem no mês (qualquer situação). Compra no cartão só entra pela fatura. Mesma fonte do /saldo (`SaldoDoMes`).
+  3. Percentuais em `decimal`, 2 casas, `MidpointRounding.AwayFromZero`.
+  4. % de consumo = consumo ÷ receitas × 100 (pode passar de 100). Sem receita: percentual e nível nulos, `semReceita` verdadeiro, tela "sem receita cadastrada" com o consumo em reais. Receita > 0 e consumo 0: 0,00.
+  5. Investimentos à parte: aportes ÷ receitas × 100 (nulo sem receita); aportes não entram no consumo. Até a fase 3, `IFonteDeAportes` = `SemAportes` (0,00).
+  6. Nível pelo percentual JÁ arredondado: Normal ≤ 70,00; Atencao > 70,00 e ≤ 100,00; Acima > 100,00; nulo sem receita.
+  7. Vencimentos = despesas não pagas (Pendente/Atrasada) e faturas não pagas (Aberta/Fechada/Atrasada) com vencimento no mês; pagos e fatura de valor zero ficam fora. Ordem: vencimento, Despesa antes de Fatura, descrição. Total a pagar = soma. Limitação conhecida: atrasado de mês anterior só aparece no mês do próprio vencimento.
+  8. Ocorrências de recorrência que faltam são garantidas sob demanda (idempotente) antes do cálculo.
+  9. Resumo do mês: receitas, consumo, aportes e saldo projetado = receitas − consumo − aportes (igual ao /saldo do mês).
+  10. Comparação com o mês do calendário anterior (receitas, consumo, saldo projetado): diferença = atual − anterior; variação = diferença ÷ |anterior| × 100; anterior 0: variação nula ("sem base de comparação").
+  11. Gastos por categoria de despesa: despesas pela própria categoria; faturas pela categoria de cada compra/parcela. % = valor ÷ consumo × 100. Ordem: valor decrescente, nome. Sem valor não aparece. Até 7 categorias, todas; mais de 7, as 6 maiores + "Outras categorias" (id nulo, % sobre a soma agrupada). Soma = consumo. Consumo zero: lista vazia ("Sem gastos neste mês").
+  12. Fixo × variável: fixo = despesas e parcelas de compras que vieram de recorrência (`VeioDeRecorrencia`, que sobrevive à exclusão da recorrência); variável = o resto. % fixo = fixo ÷ consumo × 100; % variável = 100,00 − % fixo. Consumo zero: ambos nulos.
+  - Tela: percentual com até 1 casa, sem zero à direita ("60%", "33,3%"); 0,01 a 0,04 vira "<0,1%"; variação com sinal ("+25%", "-16,7%").
 - **Pagamento parcial de fatura:** fica para a fase 3.
 
 ## Fases
