@@ -4,19 +4,27 @@ using FinancialControl.Application.Categorias;
 using FinancialControl.Application.Despesas;
 using FinancialControl.Application.Receitas;
 using FinancialControl.Application.Saldos;
+using FinancialControl.Application.Usuarios;
 using FinancialControl.Infrastructure;
 using FinancialControl.Infrastructure.Categorias;
 using FinancialControl.Infrastructure.Despesas;
 using FinancialControl.Infrastructure.Receitas;
+using FinancialControl.Infrastructure.Usuarios;
 using FinancialControl.Web;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+
+const string RegistroDesativado = "RegistroDesativado";
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<AppDbContext>(o =>
     o.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(o =>
+    // Ninguém atende: sem login dá 401, logado dá 403. Contas só são criadas pelo admin.
+    o.AddPolicy(RegistroDesativado, p => p.RequireAssertion(_ => false)));
 builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddScoped<ICategoriaRepositorio, CategoriaRepositorio>();
@@ -27,25 +35,58 @@ builder.Services.AddScoped<ReceitaService>();
 builder.Services.AddScoped<IDespesaRepositorio, DespesaRepositorio>();
 builder.Services.AddScoped<DespesaService>();
 builder.Services.AddScoped<SaldoService>();
+builder.Services.AddScoped<IContasDeUsuario, ContasDeUsuario>();
+builder.Services.AddScoped<AdminUsuariosService>();
 // Relógio próprio das despesas e do saldo (testes trocam por um fixo sem afetar o Identity).
 builder.Services.AddSingleton(new RelogioDoUsuario(TimeProvider.System));
 builder.Services
     .AddIdentityApiEndpoints<IdentityUser>(o => o.User.RequireUniqueEmail = true)
-    .AddEntityFrameworkStores<AppDbContext>();
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddErrorDescriber<DescritorDeErrosEmPortugues>();
 
 var app = builder.Build();
 
-app.MapGroup("/auth").MapIdentityApi<IdentityUser>();
+await AdminInicial.GarantirAsync(app.Services, app.Configuration, app.Logger);
+
+app.UseAuthentication();
+// Conta bloqueada (ou removida) perde a sessão na hora, mesmo com cookie ou token ainda válidos.
+app.Use(async (contexto, proximo) =>
+{
+    if (contexto.User.Identity?.IsAuthenticated == true && contexto.Request.Path != "/auth/logout")
+    {
+        var id = contexto.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var contas = contexto.RequestServices.GetRequiredService<IContasDeUsuario>();
+        if (id is null || !await contas.EstaAtivaAsync(id, contexto.RequestAborted))
+        {
+            await Results.Problem("Sua conta está bloqueada.", statusCode: StatusCodes.Status401Unauthorized)
+                .ExecuteAsync(contexto);
+            return;
+        }
+    }
+    await proximo();
+});
+app.UseAuthorization();
+
+app.MapGroup("/auth").MapIdentityApi<IdentityUser>().Add(endpoint =>
+{
+    if (endpoint is RouteEndpointBuilder rota && rota.RoutePattern.RawText?.EndsWith("/register") == true)
+        rota.Metadata.Add(new AuthorizeAttribute(RegistroDesativado));
+});
 app.MapPost("/auth/logout", async (SignInManager<IdentityUser> signIn) =>
 {
     await signIn.SignOutAsync();
     return Results.NoContent();
 });
-app.MapGet("/me", (ClaimsPrincipal user) => new { email = user.Identity!.Name })
-   .RequireAuthorization();
+app.MapGet("/me", async (ClaimsPrincipal user, IContasDeUsuario contas, CancellationToken ct) =>
+{
+    var conta = await contas.ObterAsync(user.FindFirstValue(ClaimTypes.NameIdentifier)!, ct);
+    return Results.Ok(new { email = user.Identity!.Name, papel = conta?.Papel });
+}).RequireAuthorization();
 app.MapCategorias();
 app.MapReceitas();
 app.MapDespesas();
 app.MapSaldo();
+app.MapAdminUsuarios();
 
 app.Run();

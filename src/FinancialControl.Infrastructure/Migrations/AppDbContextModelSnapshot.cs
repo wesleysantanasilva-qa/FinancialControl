@@ -225,6 +225,22 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasDatabaseName("RoleNameIndex");
 
                     b.ToTable("AspNetRoles", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = "6c1f0a52-0000-4a3e-9d0b-00000000a001",
+                            ConcurrencyStamp = "6c1f0a52-0000-4a3e-9d0b-00000000a001",
+                            Name = "Admin",
+                            NormalizedName = "ADMIN"
+                        },
+                        new
+                        {
+                            Id = "6c1f0a52-0000-4a3e-9d0b-00000000a002",
+                            ConcurrencyStamp = "6c1f0a52-0000-4a3e-9d0b-00000000a002",
+                            Name = "Usuario",
+                            NormalizedName = "USUARIO"
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
