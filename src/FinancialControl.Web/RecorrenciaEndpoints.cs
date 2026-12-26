@@ -4,14 +4,22 @@ using FinancialControl.Domain.Recorrencias;
 
 namespace FinancialControl.Web;
 
-/// <param name="Tipo">"Despesa" ou "CompraCartao".</param>
-/// <param name="CartaoId">Cartão das compras recorrentes; nulo na despesa fixa.</param>
-/// <param name="ProximaOcorrencia">Primeira ocorrência de hoje em diante pela regra da recorrência; nulo se não há mais.</param>
+/// <param name="Tipo">"Despesa", "CompraCartao" ou "Receita".</param>
+/// <param name="RegraDoDia">"DiaFixo" ou "UltimoDiaUtil".</param>
+/// <param name="DiaDoMes">Dia do mês no dia fixo; nulo no último dia útil.</param>
+/// <param name="MesDeReferencia">"MesmoMes" ou "MesSeguinte" na receita fixa; nulo nos outros tipos.</param>
+/// <param name="CartaoId">Cartão das compras recorrentes; nulo nos outros tipos.</param>
+/// <param name="ProximaOcorrencia">
+/// A ocorrência gravada de menor data de hoje em diante; sem nenhuma gravada, a primeira pela regra (ex.: início além
+/// da janela). Nulo se não há mais.
+/// </param>
 public record RecorrenciaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Guid CategoriaId, decimal Valor,
-    int DiaDoMes, DateOnly Inicio, DateOnly? Fim, Guid? CartaoId, DateOnly? ProximaOcorrencia)
+    RegraDoDia RegraDoDia, int? DiaDoMes, ReferenciaDaReceita? MesDeReferencia, DateOnly Inicio, DateOnly? Fim,
+    Guid? CartaoId, DateOnly? ProximaOcorrencia)
 {
-    public static RecorrenciaDto De(Recorrencia r, DateOnly hoje) => new(r.Id, r.Tipo, r.Descricao, r.CategoriaId,
-        r.Valor, r.DiaDoMes, r.Inicio, r.Fim, r.CartaoId, r.ProximaOcorrencia(hoje));
+    public static RecorrenciaDto De(Recorrencia r, DateOnly? proxima) => new(r.Id, r.Tipo, r.Descricao, r.CategoriaId,
+        r.Valor, r.RegraDoDia, r.DiaDoMes, r.Tipo == TipoRecorrencia.Receita ? r.ReferenciaDaReceita : null, r.Inicio,
+        r.Fim, r.CartaoId, proxima);
 }
 
 /// <summary>
@@ -19,26 +27,30 @@ public record RecorrenciaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Gu
 /// cairiam numa fatura já paga, com um aviso em português.
 /// </summary>
 public record RecorrenciaSalvaDto(Guid Id, TipoRecorrencia Tipo, string Descricao, Guid CategoriaId, decimal Valor,
-    int DiaDoMes, DateOnly Inicio, DateOnly? Fim, Guid? CartaoId, DateOnly? ProximaOcorrencia,
-    IReadOnlyList<string> MesesPulados, string? Aviso)
+    RegraDoDia RegraDoDia, int? DiaDoMes, ReferenciaDaReceita? MesDeReferencia, DateOnly Inicio, DateOnly? Fim,
+    Guid? CartaoId, DateOnly? ProximaOcorrencia, IReadOnlyList<string> MesesPulados, string? Aviso)
 {
-    public static RecorrenciaSalvaDto De(ResultadoRecorrencia resultado, DateOnly hoje)
+    public static RecorrenciaSalvaDto De(ResultadoRecorrencia resultado, DateOnly? proxima)
     {
-        var r = RecorrenciaDto.De(resultado.Recorrencia!, hoje);
+        var r = RecorrenciaDto.De(resultado.Recorrencia!, proxima);
         var pulados = resultado.MesesPulados.Select(m => m.ToString()).ToList();
         var aviso = pulados.Count == 0
             ? null
             : $"Algumas ocorrências não foram geradas porque cairiam numa fatura já paga deste cartão: {string.Join(", ", pulados)}.";
-        return new(r.Id, r.Tipo, r.Descricao, r.CategoriaId, r.Valor, r.DiaDoMes, r.Inicio, r.Fim, r.CartaoId,
-            r.ProximaOcorrencia, pulados, aviso);
+        return new(r.Id, r.Tipo, r.Descricao, r.CategoriaId, r.Valor, r.RegraDoDia, r.DiaDoMes, r.MesDeReferencia,
+            r.Inicio, r.Fim, r.CartaoId, r.ProximaOcorrencia, pulados, aviso);
     }
 }
 
-/// <summary>Tipo chega como texto para que um valor inválido gere mensagem em português.</summary>
+/// <summary>
+/// Tipo, regra do dia e mês de referência chegam como texto para que um valor inválido gere mensagem em português.
+/// Regra do dia nula: dia fixo. Mês de referência nulo: mesmo mês (e só pode vir na receita fixa).
+/// </summary>
 public record RecorrenciaRequest(string? Tipo, string? Descricao, Guid? CategoriaId, decimal? Valor, int? DiaDoMes,
-    DateOnly? Inicio, DateOnly? Fim, Guid? CartaoId)
+    DateOnly? Inicio, DateOnly? Fim, Guid? CartaoId, string? RegraDoDia = null, string? MesDeReferencia = null)
 {
-    public DadosRecorrencia ParaDados() => new(Tipo, Descricao, CategoriaId, Valor, DiaDoMes, Inicio, Fim, CartaoId);
+    public DadosRecorrencia ParaDados() => new(Tipo, Descricao, CategoriaId, Valor, DiaDoMes, Inicio, Fim, CartaoId,
+        RegraDoDia, MesDeReferencia);
 }
 
 public static class RecorrenciaEndpoints
@@ -54,16 +66,16 @@ public static class RecorrenciaEndpoints
             var usuarioId = UsuarioId(user);
             await servico.GarantirOcorrenciasAsync(usuarioId, hoje, ct);
             var recorrencias = await servico.ListarAsync(usuarioId, ct);
-            return Results.Ok(recorrencias.Select(r => RecorrenciaDto.De(r, hoje)));
+            var proximas = await servico.ProximasOcorrenciasAsync(usuarioId, recorrencias, hoje, ct: ct);
+            return Results.Ok(recorrencias.Select(r => RecorrenciaDto.De(r, proximas[r.Id])));
         });
 
         grupo.MapGet("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
             RecorrenciaService servico, CancellationToken ct) =>
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
-            return await servico.ObterAsync(id, UsuarioId(user), ct) is { } r
-                ? Results.Ok(RecorrenciaDto.De(r, hoje))
-                : Erro(ErroRecorrencia.NaoEncontrada);
+            if (await servico.ObterAsync(id, UsuarioId(user), ct) is not { } r) return Erro(ErroRecorrencia.NaoEncontrada);
+            return Results.Ok(RecorrenciaDto.De(r, await ProximaAsync(servico, user, r, hoje, ct)));
         });
 
         grupo.MapPost("/", async (RecorrenciaRequest req, HttpContext http, ClaimsPrincipal user,
@@ -72,7 +84,8 @@ public static class RecorrenciaEndpoints
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
             var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), hoje, ct);
             return r.Sucesso
-                ? Results.Created($"/recorrencias/{r.Recorrencia!.Id}", RecorrenciaSalvaDto.De(r, hoje))
+                ? Results.Created($"/recorrencias/{r.Recorrencia!.Id}",
+                    RecorrenciaSalvaDto.De(r, await ProximaAsync(servico, user, r.Recorrencia, hoje, ct)))
                 : Erro(r.Erro!.Value);
         });
 
@@ -81,7 +94,9 @@ public static class RecorrenciaEndpoints
         {
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
             var r = await servico.EditarAsync(id, UsuarioId(user), req.ParaDados(), hoje, ct);
-            return r.Sucesso ? Results.Ok(RecorrenciaSalvaDto.De(r, hoje)) : Erro(r.Erro!.Value);
+            return r.Sucesso
+                ? Results.Ok(RecorrenciaSalvaDto.De(r, await ProximaAsync(servico, user, r.Recorrencia!, hoje, ct)))
+                : Erro(r.Erro!.Value);
         });
 
         grupo.MapDelete("/{id:guid}", async (Guid id, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
@@ -105,6 +120,11 @@ public static class RecorrenciaEndpoints
         await servico.GarantirOcorrenciasAsync(UsuarioId(user), hoje, ct);
     }
 
+    /// <summary>Próxima ocorrência de uma recorrência: a gravada de hoje em diante ou, sem ela, pela regra.</summary>
+    private static async Task<DateOnly?> ProximaAsync(RecorrenciaService servico, ClaimsPrincipal user,
+        Recorrencia recorrencia, DateOnly hoje, CancellationToken ct) =>
+        (await servico.ProximasOcorrenciasAsync(UsuarioId(user), [recorrencia], hoje, recorrencia.Id, ct))[recorrencia.Id];
+
     private static string UsuarioId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     private static IResult FusoInvalido() =>
@@ -121,15 +141,19 @@ public static class RecorrenciaEndpoints
 
     private static string Mensagem(ErroRecorrencia erro) => erro switch
     {
-        ErroRecorrencia.TipoObrigatorio => "Informe o tipo da recorrência: Despesa ou CompraCartao.",
-        ErroRecorrencia.TipoInvalido => "Tipo inválido. Use Despesa ou CompraCartao.",
-        ErroRecorrencia.TipoNaoDisponivel => "Receita fixa ainda não está disponível.",
+        ErroRecorrencia.TipoObrigatorio => "Informe o tipo da recorrência: Despesa, CompraCartao ou Receita.",
+        ErroRecorrencia.TipoInvalido => "Tipo inválido. Use Despesa, CompraCartao ou Receita.",
         ErroRecorrencia.TipoNaoPodeMudar => "O tipo da recorrência não pode ser alterado.",
         ErroRecorrencia.DescricaoVazia => "Informe a descrição da recorrência.",
         ErroRecorrencia.DescricaoLonga =>
             $"A descrição deve ter no máximo {Recorrencia.TamanhoMaximoDescricao} caracteres.",
         ErroRecorrencia.CategoriaObrigatoria => "Informe a categoria da recorrência.",
         ErroRecorrencia.CategoriaInvalida => "Categoria inválida: escolha uma categoria de despesa.",
+        ErroRecorrencia.CategoriaDeReceitaInvalida => "Categoria inválida: escolha uma categoria de receita.",
+        ErroRecorrencia.RegraDoDiaInvalida => "Regra do dia inválida. Use DiaFixo ou UltimoDiaUtil.",
+        ErroRecorrencia.DiaNaoSeAplica => "Com \"Último dia útil\", não informe o dia do mês.",
+        ErroRecorrencia.MesDeReferenciaInvalido => "Mês de referência inválido. Use MesmoMes ou MesSeguinte.",
+        ErroRecorrencia.MesDeReferenciaSoParaReceita => "O mês de referência só vale para receita fixa.",
         ErroRecorrencia.ValorObrigatorio => "Informe o valor da recorrência.",
         ErroRecorrencia.ValorNaoPositivo => "O valor deve ser maior que zero.",
         ErroRecorrencia.ValorComMaisDeDuasCasas => "O valor deve ter no máximo 2 casas decimais.",

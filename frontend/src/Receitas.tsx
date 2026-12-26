@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Status = 'Prevista' | 'Recebida'
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
@@ -13,7 +13,13 @@ type Receita = {
   mesReferencia: string | null
   /** Mês em que a receita conta: o de referência ou, sem ele, o da data. */
   mesEfetivo: string
+  /** Receita fixa que gerou a receita (ocorrência); null numa receita avulsa. */
+  recorrenciaId: string | null
+  ajustadaManualmente: boolean
 }
+
+/** Fuso do navegador: a API usa para saber o "hoje" do usuário ao garantir as ocorrências das receitas fixas. */
+const FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -40,7 +46,7 @@ async function mensagemDeErro(resposta: Response) {
 }
 
 async function buscarReceitas(mes: string): Promise<Receita[]> {
-  const resposta = await fetch(mes ? `/receitas?mes=${mes}` : '/receitas')
+  const resposta = await fetch(mes ? `/receitas?mes=${mes}` : '/receitas', { headers: { 'X-Fuso-Horario': FUSO } })
   return resposta.ok ? resposta.json() : []
 }
 
@@ -71,8 +77,20 @@ export default function Receitas() {
   const [editando, setEditando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
 
+  // Número da busca mais recente: uma resposta que chega depois de outra busca mais nova (ex.: a carga do mês
+  // atual terminando depois da busca de outro mês) é descartada, para não sobrescrever a lista com outro filtro.
+  const ultimaBusca = useRef(0)
+  // Mês do filtro no momento da busca: recarregar depois de salvar ou excluir usa o mês escolhido AGORA, e não o
+  // de quando a operação começou (o usuário pode ter trocado de mês enquanto ela respondia).
+  const mesDoFiltro = useRef(mes)
+  useEffect(() => {
+    mesDoFiltro.current = mes
+  }, [mes])
+
   async function carregar() {
-    setReceitas(await buscarReceitas(mes))
+    const busca = ++ultimaBusca.current
+    const lista = await buscarReceitas(mesDoFiltro.current)
+    if (busca === ultimaBusca.current) setReceitas(lista)
   }
 
   useEffect(() => {
@@ -82,7 +100,10 @@ export default function Receitas() {
   }, [])
 
   useEffect(() => {
-    buscarReceitas(mes).then(setReceitas)
+    const busca = ++ultimaBusca.current
+    buscarReceitas(mes).then((lista) => {
+      if (busca === ultimaBusca.current) setReceitas(lista)
+    })
   }, [mes])
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
@@ -162,6 +183,7 @@ export default function Receitas() {
             <li key={r.id}>
               <span className="item-info">
                 <span className="item-titulo">{r.descricao}</span>
+                {r.recorrenciaId && <>{' '}<span className="badge" data-testid="selo-recorrente">Recorrente</span></>}
                 <span className="sep">{' · '}</span>{nomeCategoria(r.categoriaId)}
                 {' · '}<span className="item-valor">{moeda.format(r.valor)}</span>
                 {' · '}{formatarData(r.data)}

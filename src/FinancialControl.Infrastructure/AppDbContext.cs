@@ -71,6 +71,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.HasOne<Categoria>().WithMany().HasForeignKey(r => r.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             b.HasIndex(r => new { r.UsuarioId, r.Data });
             b.HasIndex(r => new { r.UsuarioId, r.MesReferencia });
+            // Ocorrência de receita fixa: no máximo uma por mês da ocorrência (não confundir com o mês de
+            // referência). Excluir a recorrência anula o vínculo (histórico fica).
+            b.Property(r => r.MesOcorrencia).HasConversion(MesComoTexto()).HasMaxLength(7).IsRequired(false);
+            b.Property(r => r.AjustadaManualmente).IsRequired();
+            b.Ignore(r => r.EhOcorrencia);
+            b.HasOne<Recorrencia>().WithMany().HasForeignKey(r => r.RecorrenciaId).OnDelete(DeleteBehavior.SetNull);
+            b.HasIndex(r => new { r.RecorrenciaId, r.MesOcorrencia }).IsUnique();
         });
 
         builder.Entity<Despesa>(b =>
@@ -153,8 +160,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             b.ToTable("Recorrencias", t =>
             {
+                // Dia fixo exige o dia (1 a 31); último dia útil não tem dia.
                 t.HasCheckConstraint("CK_Recorrencias_DiaDoMes",
-                    $"\"DiaDoMes\" BETWEEN {Recorrencia.PrimeiroDia} AND {Recorrencia.UltimoDia}");
+                    $"(\"RegraDoDia\" = {(int)RegraDoDia.DiaFixo} AND \"DiaDoMes\" IS NOT NULL AND \"DiaDoMes\" BETWEEN {Recorrencia.PrimeiroDia} AND {Recorrencia.UltimoDia})"
+                    + $" OR (\"RegraDoDia\" = {(int)RegraDoDia.UltimoDiaUtil} AND \"DiaDoMes\" IS NULL)");
+                // "Mês seguinte" só na receita fixa.
+                t.HasCheckConstraint("CK_Recorrencias_ReferenciaDaReceita",
+                    $"\"ReferenciaDaReceita\" = {(int)ReferenciaDaReceita.MesmoMes}"
+                    + $" OR (\"ReferenciaDaReceita\" = {(int)ReferenciaDaReceita.MesSeguinte} AND \"Tipo\" = {(int)TipoRecorrencia.Receita})");
                 t.HasCheckConstraint("CK_Recorrencias_Valor", "\"Valor\" >= 0.01");
                 t.HasCheckConstraint("CK_Recorrencias_Fim", "\"Fim\" IS NULL OR \"Fim\" >= \"Inicio\"");
             });
@@ -164,7 +177,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.Property(r => r.Tipo).IsRequired();
             b.Property(r => r.Descricao).HasMaxLength(Recorrencia.TamanhoMaximoDescricao).IsRequired();
             b.Property(r => r.Valor).HasPrecision(14, 2);
-            b.Property(r => r.DiaDoMes).IsRequired();
+            b.Property(r => r.RegraDoDia).IsRequired();
+            b.Property(r => r.DiaDoMes).IsRequired(false);
+            b.Property(r => r.ReferenciaDaReceita).IsRequired();
             b.Property(r => r.Inicio).IsRequired();
             b.HasOne<IdentityUser>().WithMany().HasForeignKey(r => r.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             // "Categoria/cartão em uso não podem ser excluídos" fica no serviço; as FKs só garantem a integridade.

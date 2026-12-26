@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 
-type Tipo = 'Despesa' | 'CompraCartao'
+type Tipo = 'Despesa' | 'CompraCartao' | 'Receita'
+type RegraDoDia = 'DiaFixo' | 'UltimoDiaUtil'
+type MesDeReferencia = 'MesmoMes' | 'MesSeguinte'
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
 type Cartao = { id: string; nome: string; ativo: boolean }
 type Recorrencia = {
@@ -9,7 +11,11 @@ type Recorrencia = {
   descricao: string
   categoriaId: string
   valor: number
-  diaDoMes: number
+  regraDoDia: RegraDoDia
+  /** Dia fixo: 1 a 31; último dia útil: null. */
+  diaDoMes: number | null
+  /** Só na receita fixa; null nos outros tipos. */
+  mesDeReferencia: MesDeReferencia | null
   inicio: string
   fim: string | null
   cartaoId: string | null
@@ -17,7 +23,12 @@ type Recorrencia = {
 }
 type RecorrenciaSalva = Recorrencia & { mesesPulados: string[]; aviso: string | null }
 
-const NOME_DO_TIPO: Record<Tipo, string> = { Despesa: 'Despesa', CompraCartao: 'Compra no cartão' }
+const NOME_DO_TIPO: Record<Tipo, string> = { Despesa: 'Despesa', CompraCartao: 'Compra no cartão', Receita: 'Receita' }
+
+const NOME_DA_REFERENCIA: Record<MesDeReferencia, string> = { MesmoMes: 'mesmo mês', MesSeguinte: 'mês seguinte' }
+
+/** Categoria aceita pelo tipo: de receita na receita fixa, de despesa nos outros. */
+const tipoDaCategoria = (tipo: Tipo): Categoria['tipo'] => (tipo === 'Receita' ? 'Receita' : 'Despesa')
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
@@ -65,7 +76,8 @@ function lerInteiro(texto: string): number | null {
 }
 
 const FORM_VAZIO = {
-  tipo: 'Despesa' as Tipo, descricao: '', categoriaId: '', valor: '', dia: '', cartaoId: '', inicio: hoje(), fim: '',
+  tipo: 'Despesa' as Tipo, descricao: '', categoriaId: '', valor: '', regra: 'DiaFixo' as RegraDoDia, dia: '',
+  mesDeReferencia: 'MesmoMes' as MesDeReferencia, cartaoId: '', inicio: hoje(), fim: '',
 }
 
 export default function Recorrencias() {
@@ -85,7 +97,7 @@ export default function Recorrencias() {
   useEffect(() => {
     fetch('/categorias')
       .then((r) => (r.ok ? r.json() : []))
-      .then((todas: Categoria[]) => setCategorias(todas.filter((c) => c.tipo === 'Despesa')))
+      .then(setCategorias)
     // Todos os cartões, para mostrar o nome; o seletor usa só os ativos.
     fetch('/cartoes')
       .then((r) => (r.ok ? r.json() : []))
@@ -95,6 +107,15 @@ export default function Recorrencias() {
 
   function alterar<K extends keyof typeof FORM_VAZIO>(campo: K, valor: (typeof FORM_VAZIO)[K]) {
     setForm((f) => ({ ...f, [campo]: valor }))
+  }
+
+  /** Trocar o tipo limpa a categoria se ela não servir para o novo tipo (receita x despesa). */
+  function alterarTipo(tipo: Tipo) {
+    setForm((f) => {
+      const atual = categorias.find((c) => c.id === f.categoriaId)
+      const serve = atual?.tipo === tipoDaCategoria(tipo)
+      return { ...f, tipo, categoriaId: serve ? f.categoriaId : '' }
+    })
   }
 
   function limpar() {
@@ -107,7 +128,8 @@ export default function Recorrencias() {
     setAviso('')
     const valor = lerValor(form.valor)
     if (Number.isNaN(valor)) return setErro('Informe um valor numérico.')
-    const diaDoMes = lerInteiro(form.dia)
+    // No último dia útil o dia do mês não se aplica: não é enviado.
+    const diaDoMes = form.regra === 'DiaFixo' ? lerInteiro(form.dia) : null
     if (Number.isNaN(diaDoMes)) return setErro('Informe o dia do mês com um número inteiro.')
 
     const corpo = {
@@ -115,7 +137,9 @@ export default function Recorrencias() {
       descricao: form.descricao,
       categoriaId: form.categoriaId || null,
       valor,
+      regraDoDia: form.regra,
       diaDoMes,
+      mesDeReferencia: form.tipo === 'Receita' ? form.mesDeReferencia : null,
       inicio: form.inicio || null,
       fim: form.fim || null,
       cartaoId: form.tipo === 'CompraCartao' ? form.cartaoId || null : null,
@@ -151,7 +175,9 @@ export default function Recorrencias() {
       descricao: r.descricao,
       categoriaId: r.categoriaId,
       valor: String(r.valor).replace('.', ','),
-      dia: String(r.diaDoMes),
+      regra: r.regraDoDia,
+      dia: r.diaDoMes === null ? '' : String(r.diaDoMes),
+      mesDeReferencia: r.mesDeReferencia ?? 'MesmoMes',
       cartaoId: r.cartaoId ?? '',
       inicio: r.inicio,
       fim: r.fim ?? '',
@@ -160,6 +186,7 @@ export default function Recorrencias() {
 
   const nomeCategoria = (id: string) => categorias.find((c) => c.id === id)?.nome ?? '—'
   const nomeCartao = (id: string | null) => (id ? cartoes.find((c) => c.id === id)?.nome ?? '—' : '')
+  const categoriasDoSeletor = categorias.filter((c) => c.tipo === tipoDaCategoria(form.tipo))
 
   // Cartão inativo não recebe novas compras (a API recusa); o da recorrência em edição continua visível.
   const cartoesDoSeletor = cartoes.filter((c) => c.ativo || c.id === editando?.cartaoId)
@@ -188,7 +215,13 @@ export default function Recorrencias() {
                       <span className="badge" data-testid="tipo-recorrencia">{NOME_DO_TIPO[r.tipo]}</span>
                       {' · '}{nomeCategoria(r.categoriaId)}
                       {' · '}<span className="item-valor">{moeda.format(r.valor)}</span>
-                      {' · dia '}{r.diaDoMes}
+                      {' · '}
+                      <span data-testid="regra-do-dia">
+                        {r.regraDoDia === 'UltimoDiaUtil' ? 'último dia útil' : `dia ${r.diaDoMes}`}
+                      </span>
+                      {r.mesDeReferencia && (
+                        <>{' · '}<span data-testid="mes-de-referencia">referência: {NOME_DA_REFERENCIA[r.mesDeReferencia]}</span></>
+                      )}
                       {r.cartaoId && <>{' · '}{nomeCartao(r.cartaoId)}</>}
                       {' · próxima '}
                       <strong data-testid="proxima-ocorrencia">
@@ -224,9 +257,10 @@ export default function Recorrencias() {
       <form noValidate onSubmit={(e) => { e.preventDefault(); salvar() }} aria-label={editando ? 'Editar recorrência' : 'Nova recorrência'}>
         <p>
           <label>Tipo{' '}
-            <select value={form.tipo} disabled={editando !== null} onChange={(e) => alterar('tipo', e.target.value as Tipo)}>
+            <select value={form.tipo} disabled={editando !== null} onChange={(e) => alterarTipo(e.target.value as Tipo)}>
               <option value="Despesa">Despesa</option>
               <option value="CompraCartao">Compra no cartão</option>
+              <option value="Receita">Receita</option>
             </select>
           </label>
         </p>
@@ -235,15 +269,37 @@ export default function Recorrencias() {
           <label>Categoria{' '}
             <select value={form.categoriaId} onChange={(e) => alterar('categoriaId', e.target.value)}>
               <option value="">Selecione…</option>
-              {categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              {categoriasDoSeletor.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </label>
         </p>
         <p><label>Valor (R$) <input inputMode="decimal" value={form.valor} onChange={(e) => alterar('valor', e.target.value)} /></label></p>
         <p>
-          <label>Dia do mês <input type="number" inputMode="numeric" min={1} max={31} step={1} value={form.dia} onChange={(e) => alterar('dia', e.target.value)} /></label>{' '}
-          <small>Se o dia não existir no mês (ex.: 31 em fevereiro), vale o último dia do mês.</small>
+          <label>Quando cai{' '}
+            <select value={form.regra} onChange={(e) => alterar('regra', e.target.value as RegraDoDia)}>
+              <option value="DiaFixo">Dia fixo</option>
+              <option value="UltimoDiaUtil">Último dia útil</option>
+            </select>
+          </label>{' '}
+          {form.regra === 'UltimoDiaUtil' && <small>Último dia do mês que não cai em sábado nem domingo (feriados não são considerados).</small>}
         </p>
+        {form.regra === 'DiaFixo' && (
+          <p>
+            <label>Dia do mês <input type="number" inputMode="numeric" min={1} max={31} step={1} value={form.dia} onChange={(e) => alterar('dia', e.target.value)} /></label>{' '}
+            <small>Se o dia não existir no mês (ex.: 31 em fevereiro), vale o último dia do mês.</small>
+          </p>
+        )}
+        {form.tipo === 'Receita' && (
+          <p>
+            <label>Mês de referência{' '}
+              <select value={form.mesDeReferencia} onChange={(e) => alterar('mesDeReferencia', e.target.value as MesDeReferencia)}>
+                <option value="MesmoMes">Mesmo mês</option>
+                <option value="MesSeguinte">Mês seguinte</option>
+              </select>
+            </label>{' '}
+            <small>Mês em que cada receita conta no saldo, a partir da data de recebimento.</small>
+          </p>
+        )}
         {form.tipo === 'CompraCartao' && (
           <p>
             <label>Cartão{' '}
