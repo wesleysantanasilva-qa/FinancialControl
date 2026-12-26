@@ -39,12 +39,23 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
   - Fora do ambiente Development, recusa e sai com erro sem tocar no banco. Nunca use contra banco de produção ou compartilhado.
 - Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
 
+## Subir e parar o ambiente local
+
+Só para desenvolvimento local. Na raiz do projeto, no PowerShell (com o Docker Desktop aberto):
+
+- `.\scripts\dev-iniciar.ps1`: checa Docker, dotnet, node e as portas 5000/5173; sobe o banco e espera o `pg_isready`; aplica as migrations pendentes (`dotnet ef database update`, ambiente Development); abre API e Vite em janelas minimizadas do PowerShell; espera `GET /health` da API (200) e o Vite responderem; mostra os endereços e abre o navegador.
+  - `-Rede`: Vite com `--host` (`npm run dev:rede`), para o celular (veja a seção abaixo). `-SemNavegador`: não abre o navegador.
+  - Idempotente: o que já estiver no ar não é duplicado. Porta ocupada por outro programa: o script avisa qual é e para, sem encerrar nada.
+  - PIDs e logs (`api.log`, `vite.log`) ficam na pasta temporária do usuário, em `FinancialControl-dev`.
+- `.\scripts\dev-parar.ps1`: encerra as janelas registradas e qualquer processo do projeto que ainda escute em 5000/5173 (só avisa se for outro programa) e roda `docker compose stop db`. `-ManterBanco` deixa o banco no ar. Nunca apaga dados nem volumes.
+- No VS Code: tarefas "Ambiente: iniciar/parar" (`.vscode/tasks.json`).
+
 ## Usar pelo celular na rede local
 
 Só para desenvolvimento, nunca em produção. Use apenas em redes de confiança (a sua casa), **nunca em Wi-Fi público**. O computador precisa estar ligado, com banco, API e Vite no ar.
 
 1. Descubra o IP do computador: `ipconfig`, linha "Endereço IPv4" do adaptador Wi-Fi ou Ethernet (ex.: `192.168.x.x`; ignore os `vEthernet`, do WSL/Hyper-V).
-2. Suba banco e API como de costume e o front com `cd frontend && npm run dev:rede` (Vite com `--host`; o terminal também mostra os endereços "Network").
+2. Rode `.\scripts\dev-iniciar.ps1 -Rede` (já mostra o endereço de rede). Ou, à mão, suba banco e API como de costume e o front com `cd frontend && npm run dev:rede` (Vite com `--host`; o terminal também mostra os endereços "Network").
 3. No celular, na mesma rede, abra `http://<ip-do-computador>:5173`.
 - Só o Vite fica exposto na rede. A API continua escutando apenas em localhost: o proxy do Vite repassa as chamadas para ela.
 - A porta 5173 precisa estar liberada no Firewall do Windows **só para a rede Privada** (e a rede Wi-Fi marcada como Privada). Isso é feito à mão pelo dono da máquina; não altere o firewall.
@@ -78,6 +89,8 @@ docker compose exec db rm /tmp/restaurar.dump
 4. Aplique as migrations pendentes no banco local de desenvolvimento: `dotnet ef database update --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`.
 5. Pare o banco (`docker compose stop db`) antes de criar a branch da tarefa.
 
+Os passos 3 a 5 podem ser trocados por `.\scripts\dev-iniciar.ps1 -SemNavegador` (sobe banco, aplica migrations, sobe API e Vite) seguido de `.\scripts\dev-parar.ps1`, quando a tarefa também for usar API e Vite.
+
 ## Regras de trabalho
 
 - **Nunca abra, leia nem mostre o arquivo `.env`.** A string de conexão local fica em user-secrets.
@@ -86,8 +99,8 @@ docker compose exec db rm /tmp/restaurar.dump
 - **Peça confirmação antes de `git push`, de abrir Pull Request e de qualquer merge.**
 - Rode os testes antes de commitar e só commite se passarem. Se algo falhar, mostre a saída completa.
 - Alterações só em documentação (como o CLAUDE.md) não precisam rodar a suíte de testes.
-- Ao terminar, pare tudo o que você subiu (API, Vite, containers) e diga o resultado dos testes.
-- No Windows, o Vite pode continuar rodando ao parar a tarefa. Confirme a porta 5173 e encerre pelo PID.
+- Ao terminar, pare tudo o que você subiu (API, Vite, containers) e diga o resultado dos testes. Se subiu com `dev-iniciar.ps1`, pare com `.\scripts\dev-parar.ps1`.
+- No Windows, o Vite pode continuar rodando ao parar a tarefa. Confirme a porta 5173 e encerre pelo PID (o `dev-parar.ps1` já faz isso para processos do projeto).
 - Antes do commit, confira `git status`: só devem entrar os arquivos da tarefa.
 - Não altere arquivos fora do escopo pedido. Se achar um problema em outro ponto, avise em vez de corrigir.
 - Não mexa nos jobs existentes do CI sem pedido explícito.

@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Ambiente: iniciar",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/dev-iniciar.ps1"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Ambiente: iniciar (rede local)",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/dev-iniciar.ps1", "-Rede"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Ambiente: parar",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/dev-parar.ps1"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Ambiente: parar (manter banco)",
+      "type": "shell",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/scripts/dev-parar.ps1", "-ManterBanco"],
+      "problemMatcher": []
+    }
+  ]
+}

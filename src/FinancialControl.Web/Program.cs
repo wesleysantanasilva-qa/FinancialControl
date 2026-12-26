@@ -50,6 +50,7 @@ builder.Services.AddScoped<IPagamentoFaturaRepositorio, PagamentoFaturaRepositor
 builder.Services.AddScoped<FaturaService>();
 builder.Services.AddScoped<IContasDeUsuario, ContasDeUsuario>();
 builder.Services.AddScoped<AdminUsuariosService>();
+builder.Services.AddHealthChecks().AddCheck<SaudeDoBanco>("banco");
 // Relógio próprio das despesas, das compras e do saldo (testes trocam por um fixo sem afetar o Identity).
 builder.Services.AddSingleton(new RelogioDoUsuario(TimeProvider.System));
 builder.Services
@@ -122,5 +123,7 @@ app.MapCartoes();
 app.MapCompras();
 app.MapFaturas();
 app.MapAdminUsuarios();
+// Saúde: 200 "Healthy" com a API no ar e o banco acessível; 503 sem banco. Sem login.
+app.MapHealthChecks("/health");
 
 app.Run();
