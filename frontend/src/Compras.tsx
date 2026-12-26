@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
 type Cartao = { id: string; nome: string; diaFechamento: number; diaVencimento: number; ativo: boolean }
-type Parcela = { numero: number; valor: number; vencimento: string; mesFatura: string; travada: boolean }
+type Parcela = { numero: number; valor: number; vencimento: string; mesFatura: string; travada: boolean; podeAjustar: boolean }
 type Compra = {
   id: string
   descricao: string
@@ -265,12 +265,22 @@ export default function Compras() {
                                     <button type="button" onClick={() => setAjuste(null)}>Cancelar ajuste</button>
                                   </span>
                                 ) : (
-                                  <button type="button" disabled={p.travada}
-                                    aria-label={`Ajustar valor da parcela ${p.numero} de ${c.descricao}`}
-                                    title={p.travada ? 'Parcela de fatura paga não pode ser ajustada' : undefined}
-                                    onClick={() => { setErro(''); setAjuste({ compraId: c.id, numero: p.numero, valor: String(p.valor).replace('.', ',') }) }}>
-                                    Ajustar valor
-                                  </button>
+                                  <>
+                                    {/* Quem decide se a parcela aceita ajuste é a API (podeAjustar). */}
+                                    <button type="button" disabled={!p.podeAjustar}
+                                      aria-label={`Ajustar valor da parcela ${p.numero} de ${c.descricao}`}
+                                      aria-describedby={p.podeAjustar ? undefined : `sem-ajuste-${c.id}-${p.numero}`}
+                                      onClick={() => { setErro(''); setAjuste({ compraId: c.id, numero: p.numero, valor: String(p.valor).replace('.', ',') }) }}>
+                                      Ajustar valor
+                                    </button>
+                                    {!p.podeAjustar && (
+                                      <small id={`sem-ajuste-${c.id}-${p.numero}`}>
+                                        {p.travada
+                                          ? 'Fatura paga: não pode ser ajustada.'
+                                          : 'Esta parcela recebe a diferença dos ajustes das anteriores.'}
+                                      </small>
+                                    )}
+                                  </>
                                 )}
                               </span>
                             </li>

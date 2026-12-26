@@ -131,7 +131,7 @@ public class ComprasParceladasTests : PageTest
     }
 
     [Fact]
-    public async Task Ajustar_a_ultima_parcela_mostra_a_mensagem_da_regra()
+    public async Task Ultima_parcela_tem_o_botao_ajustar_valor_desabilitado()
     {
         await CartaoAsync("Nubank", 10, 17);
         await AbrirComprasAsync();
@@ -139,13 +139,29 @@ public class ComprasParceladasTests : PageTest
         await Botao("Adicionar compra").ClickAsync();
         await Botao("Ver parcelas de Sofá").ClickAsync();
 
-        await Botao("Ajustar valor da parcela 3 de Sofá").ClickAsync();
-        await Page.GetByLabel("Novo valor da parcela 3 (R$)").FillAsync("80,00");
+        await Expect(Botao("Ajustar valor da parcela 1 de Sofá")).ToBeEnabledAsync();
+        await Expect(Botao("Ajustar valor da parcela 2 de Sofá")).ToBeEnabledAsync();
+        await Expect(Botao("Ajustar valor da parcela 3 de Sofá")).ToBeDisabledAsync();
+        await Expect(Parcela("Sofá", 3)).ToContainTextAsync("Esta parcela recebe a diferença dos ajustes das anteriores.");
+        await Expect(Parcela("Sofá", 1)).Not.ToContainTextAsync("recebe a diferença");
+    }
+
+    [Fact]
+    public async Task Ajuste_que_deixaria_a_seguinte_negativa_mostra_a_mensagem_da_regra()
+    {
+        await CartaoAsync("Nubank", 10, 17);
+        await AbrirComprasAsync();
+        await PreencherAsync("Mesa", "250,00", "2026-12-09", "Nubank", "3");
+        await Botao("Adicionar compra").ClickAsync();
+        await Botao("Ver parcelas de Mesa").ClickAsync();
+
+        await Botao("Ajustar valor da parcela 2 de Mesa").ClickAsync();
+        await Page.GetByLabel("Novo valor da parcela 2 (R$)").FillAsync("250,00");
         await Botao("Confirmar ajuste").ClickAsync();
 
-        await Expect(Alerta).ToHaveTextAsync(
-            "Não há parcelas depois desta para receber a diferença. Ajuste uma parcela anterior ou edite a compra.");
-        await Expect(Parcela("Sofá", 3)).ToContainTextAsync("R$ 83,33");
+        await Expect(Alerta).ToHaveTextAsync("Com esse valor, alguma das parcelas seguintes ficaria abaixo de R$ 0,01.");
+        await Expect(Parcela("Mesa", 2)).ToContainTextAsync("R$ 83,33");
+        await Expect(Parcela("Mesa", 3)).ToContainTextAsync("R$ 83,33");
     }
 
     [Fact]
@@ -206,5 +222,7 @@ public class ComprasParceladasTests : PageTest
         await Expect(Item("Pão")).ToContainTextAsync("R$ 12,00");
         await Expect(Item("Pão").GetByTestId("quantidade-parcelas")).ToHaveCountAsync(0);
         await Expect(Botao("Ver parcelas de Pão")).ToHaveCountAsync(0);
+        // Sem lista de parcelas, a compra à vista não tem como ser ajustada pela tela.
+        await Expect(Item("Pão").GetByRole(AriaRole.Button, new() { Name = "Ajustar valor", Exact = false })).ToHaveCountAsync(0);
     }
 }

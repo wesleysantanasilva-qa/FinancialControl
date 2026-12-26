@@ -29,7 +29,8 @@ public class ComprasParceladasTests : IClassFixture<ApiComRelogioFixo>
         _factory.Relogio.Agora = ApiComRelogioFixo.Inicio;
     }
 
-    private record ParcelaJson(int Numero, decimal Valor, DateOnly Vencimento, string MesFatura, bool Travada);
+    private record ParcelaJson(int Numero, decimal Valor, DateOnly Vencimento, string MesFatura, bool Travada,
+        bool PodeAjustar);
 
     private record CompraJson(Guid Id, string Descricao, decimal Valor, DateOnly DataCompra, Guid CartaoId,
         DateOnly VencimentoFatura, string MesFatura, string? MesFaturaAjustado, int QuantidadeParcelas,
@@ -122,9 +123,9 @@ public class ComprasParceladasTests : IClassFixture<ApiComRelogioFixo>
         Assert.Equal("2026-12", compra.MesFatura);
         Assert.Equal(
             [
-                new ParcelaJson(1, 83.34m, new DateOnly(2026, 12, 17), "2026-12", false),
-                new ParcelaJson(2, 83.33m, new DateOnly(2027, 1, 17), "2027-01", false),
-                new ParcelaJson(3, 83.33m, new DateOnly(2027, 2, 17), "2027-02", false),
+                new ParcelaJson(1, 83.34m, new DateOnly(2026, 12, 17), "2026-12", false, true),
+                new ParcelaJson(2, 83.33m, new DateOnly(2027, 1, 17), "2027-01", false, true),
+                new ParcelaJson(3, 83.33m, new DateOnly(2027, 2, 17), "2027-02", false, false), // a última não aceita ajuste
             ],
             compra.Parcelas);
         Assert.Equal(compra.Parcelas, (await ObterAsync(client, compra.Id)).Parcelas);
@@ -139,7 +140,7 @@ public class ComprasParceladasTests : IClassFixture<ApiComRelogioFixo>
         var compra = await CriarOkAsync(client, Corpo(cartao, 250.00m, quantidadeParcelas: null));
 
         Assert.Equal(1, compra.QuantidadeParcelas);
-        Assert.Equal([new ParcelaJson(1, 250.00m, new DateOnly(2026, 12, 17), "2026-12", false)], compra.Parcelas);
+        Assert.Equal([new ParcelaJson(1, 250.00m, new DateOnly(2026, 12, 17), "2026-12", false, false)], compra.Parcelas);
     }
 
     [Theory]
@@ -423,7 +424,23 @@ public class ComprasParceladasTests : IClassFixture<ApiComRelogioFixo>
         await AssertErroAsync(r, HttpStatusCode.Conflict, "Esta parcela está numa fatura já paga e não pode ser alterada.");
         var atual = await ObterAsync(client, compra.Id);
         Assert.True(atual.Parcelas[0].Travada);
+        Assert.Equal([false, true, false], atual.Parcelas.Select(p => p.PodeAjustar));
         Assert.Equal([83.34m, 83.33m, 83.33m], Valores(atual));
+    }
+
+    [Fact]
+    public async Task Com_a_ultima_parcela_travada_a_penultima_tambem_nao_pode_ser_ajustada()
+    {
+        var client = await NovoUsuarioAsync();
+        var compra = await CriarOkAsync(client, Corpo(await CartaoAsync(client)));
+        await TravarNoBancoAsync(compra.Id, 3);
+
+        var atual = await ObterAsync(client, compra.Id);
+        var r = await AjustarAsync(client, compra.Id, 2, 80.00m);
+
+        Assert.Equal([true, false, false], atual.Parcelas.Select(p => p.PodeAjustar));
+        await AssertErroAsync(r, HttpStatusCode.BadRequest,
+            "Não há parcelas depois desta para receber a diferença. Ajuste uma parcela anterior ou edite a compra.");
     }
 
     [Fact]
@@ -463,10 +480,10 @@ public class ComprasParceladasTests : IClassFixture<ApiComRelogioFixo>
         var editada = (await r.Content.ReadFromJsonAsync<CompraJson>())!;
         Assert.Equal(
             [
-                new ParcelaJson(1, 25.00m, new DateOnly(2027, 1, 17), "2027-01", false),
-                new ParcelaJson(2, 25.00m, new DateOnly(2027, 2, 17), "2027-02", false),
-                new ParcelaJson(3, 25.00m, new DateOnly(2027, 3, 17), "2027-03", false),
-                new ParcelaJson(4, 25.00m, new DateOnly(2027, 4, 17), "2027-04", false),
+                new ParcelaJson(1, 25.00m, new DateOnly(2027, 1, 17), "2027-01", false, true),
+                new ParcelaJson(2, 25.00m, new DateOnly(2027, 2, 17), "2027-02", false, true),
+                new ParcelaJson(3, 25.00m, new DateOnly(2027, 3, 17), "2027-03", false, true),
+                new ParcelaJson(4, 25.00m, new DateOnly(2027, 4, 17), "2027-04", false, false),
             ],
             editada.Parcelas);
         Assert.Equal(editada.Parcelas, (await ObterAsync(client, compra.Id)).Parcelas);

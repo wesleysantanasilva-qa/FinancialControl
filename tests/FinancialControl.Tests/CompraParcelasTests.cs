@@ -148,6 +148,44 @@ public class CompraParcelasTests
         Assert.Throws<ArgumentException>(() =>
             Compra(250.00m, 3).AjustarParcela(1, decimal.Parse(valor, System.Globalization.CultureInfo.InvariantCulture)));
 
+    // ---- Quais parcelas aceitam ajuste ----
+
+    [Fact]
+    public void Em_3x_so_a_1a_e_a_2a_parcela_aceitam_ajuste()
+    {
+        var compra = Compra(250.00m, 3);
+
+        Assert.True(compra.PodeAjustarParcela(1));
+        Assert.True(compra.PodeAjustarParcela(2));
+        Assert.False(compra.PodeAjustarParcela(3));
+    }
+
+    [Fact]
+    public void Compra_a_vista_nao_aceita_ajuste_de_parcela() =>
+        Assert.False(Compra(250.00m, 1).PodeAjustarParcela(1));
+
+    [Fact]
+    public void Parcela_inexistente_nao_aceita_ajuste()
+    {
+        var compra = Compra(250.00m, 3);
+
+        Assert.False(compra.PodeAjustarParcela(0));
+        Assert.False(compra.PodeAjustarParcela(4));
+    }
+
+    [Fact]
+    public void Parcela_travada_ou_sem_posterior_em_aberto_nao_aceita_ajuste()
+    {
+        var compra = Compra(250.00m, 4);
+        compra.ObterParcela(1)!.Travar();
+        compra.ObterParcela(4)!.Travar();
+
+        Assert.False(compra.PodeAjustarParcela(1)); // travada
+        Assert.True(compra.PodeAjustarParcela(2));  // a 3 recebe a diferença
+        Assert.False(compra.PodeAjustarParcela(3)); // a única posterior (4) está travada
+        Assert.False(compra.PodeAjustarParcela(4)); // travada e última
+    }
+
     // ---- Parcela travada (fatura paga) ----
 
     [Fact]

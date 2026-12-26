@@ -8,9 +8,13 @@ namespace FinancialControl.Web;
 /// <param name="Vencimento">Data de vencimento da fatura em que a parcela entra.</param>
 /// <param name="MesFatura">Mês da fatura da parcela (AAAA-MM do vencimento).</param>
 /// <param name="Travada">Parcela de fatura paga: não aceita ajuste.</param>
-public record ParcelaDto(int Numero, decimal Valor, DateOnly Vencimento, string MesFatura, bool Travada)
+/// <param name="PodeAjustar">
+/// Se aceita ajuste manual: não travada e com parcela posterior não travada. A última e a da compra à vista, não.
+/// </param>
+public record ParcelaDto(int Numero, decimal Valor, DateOnly Vencimento, string MesFatura, bool Travada, bool PodeAjustar)
 {
-    public static ParcelaDto De(Parcela p) => new(p.Numero, p.Valor, p.Vencimento, p.MesFatura.ToString(), p.Travada);
+    public static ParcelaDto De(Compra c, Parcela p) =>
+        new(p.Numero, p.Valor, p.Vencimento, p.MesFatura.ToString(), p.Travada, c.PodeAjustarParcela(p.Numero));
 }
 
 /// <param name="Valor">Valor total da compra (a soma das parcelas).</param>
@@ -25,7 +29,7 @@ public record CompraDto(Guid Id, string Descricao, Guid CategoriaId, decimal Val
 {
     public static CompraDto De(Compra c) => new(c.Id, c.Descricao, c.CategoriaId, c.Valor, c.DataCompra, c.CartaoId,
         c.VencimentoFatura, c.MesFatura.ToString(), c.MesFaturaAjustado?.ToString(), c.QuantidadeParcelas,
-        c.Parcelas.Select(ParcelaDto.De).ToList());
+        c.Parcelas.Select(p => ParcelaDto.De(c, p)).ToList());
 }
 
 /// <summary>

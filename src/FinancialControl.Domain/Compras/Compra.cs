@@ -76,6 +76,14 @@ public class Compra
     public Parcela? ObterParcela(int numero) => _parcelas.FirstOrDefault(p => p.Numero == numero);
 
     /// <summary>
+    /// Se a parcela <paramref name="numero"/> aceita ajuste manual: existe, não está travada e há ao menos uma
+    /// parcela posterior não travada para receber a diferença. A última parcela e a compra à vista nunca aceitam.
+    /// (O valor pedido ainda pode ser recusado por deixar uma posterior abaixo de R$ 0,01.)
+    /// </summary>
+    public bool PodeAjustarParcela(int numero) =>
+        ObterParcela(numero) is { Travada: false } && _parcelas.Any(p => p.Numero > numero && !p.Travada);
+
+    /// <summary>
     /// Lança a compra no <paramref name="cartao"/> e gera as parcelas.
     /// <paramref name="hoje"/> é a data local do usuário: compra no futuro é recusada.
     /// </summary>
