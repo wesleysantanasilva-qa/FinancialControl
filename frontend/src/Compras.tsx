@@ -144,9 +144,54 @@ export default function Compras() {
   const cartoesDoSeletor = cartoes.filter((c) => c.ativo || c.id === editando?.cartaoId)
 
   return (
-    <section aria-labelledby="titulo-compras">
-      <h2 id="titulo-compras">Compras no cartão</h2>
+    <section aria-labelledby="titulo-compras" className="tela">
+      <header className="tela-cabecalho">
+        <h2 id="titulo-compras">Compras no cartão</h2>
+      </header>
 
+      {erro && <p role="alert">{erro}</p>}
+
+      <div className="grade">
+        <div className="card card-lista">
+          <p className="filtros">
+            <label>Mês da fatura <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
+            <label>Filtrar por cartão{' '}
+              <select value={filtroCartao} onChange={(e) => setFiltroCartao(e.target.value)}>
+                <option value="">Todos</option>
+                {cartoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </select>
+            </label>{' '}
+            <button type="button" onClick={() => { setMes(''); setFiltroCartao('') }}>Ver todas</button>
+          </p>
+
+          {compras.length === 0 ? (
+            <p className="vazio">Nenhuma compra {mes || filtroCartao ? 'com estes filtros' : 'cadastrada'}.</p>
+          ) : (
+            <div className="tabela">
+              <ul aria-label="Lista de compras" className="lista">
+                {compras.map((c) => (
+                  <li key={c.id}>
+                    <span className="item-info">
+                      <span className="item-titulo">{c.descricao}</span>
+                      <span className="sep">{' · '}</span>{nomeCategoria(c.categoriaId)}
+                      {' · '}<span className="item-valor">{moeda.format(c.valor)}</span>
+                      {' · '}{nomeCartao(c.cartaoId)}
+                      {' · comprada em '}{formatarData(c.dataCompra)}
+                      {' · fatura vence '}<strong>{formatarData(c.vencimentoFatura)}</strong>
+                      {c.mesFaturaAjustado && ' (ajuste manual)'}
+                    </span>{' '}
+                    <span className="item-acoes">
+                      <button type="button" aria-label={`Editar ${c.descricao}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
+                      <button type="button" aria-label={`Excluir ${c.descricao}`} onClick={() => excluir(c.id)}>Excluir</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <div className="card card-form">
       <form noValidate onSubmit={(e) => { e.preventDefault(); salvar() }} aria-label={editando ? 'Editar compra' : 'Nova compra'}>
         <p><label>Descrição <input value={form.descricao} onChange={(e) => alterar('descricao', e.target.value)} maxLength={200} /></label></p>
         <p>
@@ -176,39 +221,8 @@ export default function Compras() {
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar compra'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>
-
-      {erro && <p role="alert">{erro}</p>}
-
-      <p>
-        <label>Mês da fatura <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
-        <label>Filtrar por cartão{' '}
-          <select value={filtroCartao} onChange={(e) => setFiltroCartao(e.target.value)}>
-            <option value="">Todos</option>
-            {cartoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-          </select>
-        </label>{' '}
-        <button type="button" onClick={() => { setMes(''); setFiltroCartao('') }}>Ver todas</button>
-      </p>
-
-      {compras.length === 0 ? (
-        <p>Nenhuma compra {mes || filtroCartao ? 'com estes filtros' : 'cadastrada'}.</p>
-      ) : (
-        <ul aria-label="Lista de compras">
-          {compras.map((c) => (
-            <li key={c.id}>
-              <span>{c.descricao}</span>
-              {' · '}{nomeCategoria(c.categoriaId)}
-              {' · '}{moeda.format(c.valor)}
-              {' · '}{nomeCartao(c.cartaoId)}
-              {' · comprada em '}{formatarData(c.dataCompra)}
-              {' · fatura vence '}<strong>{formatarData(c.vencimentoFatura)}</strong>
-              {c.mesFaturaAjustado && ' (ajuste manual)'}{' '}
-              <button type="button" aria-label={`Editar ${c.descricao}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
-              <button type="button" aria-label={`Excluir ${c.descricao}`} onClick={() => excluir(c.id)}>Excluir</button>
-            </li>
-          ))}
-        </ul>
-      )}
+        </div>
+      </div>
     </section>
   )
 }

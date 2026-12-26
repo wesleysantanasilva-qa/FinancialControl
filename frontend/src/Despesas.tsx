@@ -142,9 +142,65 @@ export default function Despesas() {
   const nomeCategoria = (id: string) => categorias.find((c) => c.id === id)?.nome ?? '—'
 
   return (
-    <section aria-labelledby="titulo-despesas">
-      <h2 id="titulo-despesas">Despesas</h2>
+    <section aria-labelledby="titulo-despesas" className="tela">
+      <header className="tela-cabecalho">
+        <h2 id="titulo-despesas">Despesas</h2>
+      </header>
 
+      {erro && <p role="alert">{erro}</p>}
+
+      <div className="grade">
+        <div className="card card-lista">
+          <p className="filtros">
+            <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
+            <button type="button" onClick={() => setMes('')}>Ver todas</button>
+          </p>
+
+          {despesas.length === 0 ? (
+            <p className="vazio">Nenhuma despesa {mes ? 'neste mês' : 'cadastrada'}.</p>
+          ) : (
+            <div className="tabela">
+              <ul aria-label="Lista de despesas" className="lista">
+                {despesas.map((d) => (
+                  <li key={d.id}>
+                    <span className="item-info">
+                      <span className="item-titulo">{d.descricao}</span>
+                      <span className="sep">{' · '}</span>{nomeCategoria(d.categoriaId)}
+                      {' · '}<span className="item-valor">{moeda.format(d.valor)}</span>
+                      {' · vence '}{formatarData(d.vencimento)}
+                    </span>
+                    <span className="sep">{' · '}</span>
+                    <span className="item-situacao">
+                      <strong className={`badge ${CLASSE_DA_SITUACAO[d.status]}`}>{d.status}</strong>
+                      {d.dataPagamento && <>{' em '}{formatarData(d.dataPagamento)}</>}
+                    </span>{' '}
+                    <span className="item-acoes">
+                      <button type="button" aria-label={`Editar ${d.descricao}`} onClick={() => comecarEdicao(d)}>Editar</button>{' '}
+                      <button type="button" aria-label={`Excluir ${d.descricao}`} onClick={() => excluir(d.id)}>Excluir</button>{' '}
+                      {d.status === 'Paga' ? (
+                        <button type="button" aria-label={`Desfazer pagamento de ${d.descricao}`} onClick={() => desfazerPagamento(d.id)}>
+                          Desfazer pagamento
+                        </button>
+                      ) : pagando?.id === d.id ? (
+                        <span role="group" aria-label={`Pagamento de ${d.descricao}`}>
+                          <label>Data do pagamento <input type="date" value={pagando.data} max={hoje()} onChange={(e) => setPagando({ id: d.id, data: e.target.value })} /></label>{' '}
+                          <button type="button" className="botao-primario" onClick={confirmarPagamento}>Confirmar pagamento</button>{' '}
+                          <button type="button" onClick={() => setPagando(null)}>Cancelar pagamento</button>
+                        </span>
+                      ) : (
+                        <button type="button" aria-label={`Marcar ${d.descricao} como paga`} onClick={() => { setErro(''); setPagando({ id: d.id, data: hoje() }) }}>
+                          Marcar como paga
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <div className="card card-form">
       <form onSubmit={(e) => { e.preventDefault(); salvar() }} aria-label={editando ? 'Editar despesa' : 'Nova despesa'}>
         <p><label>Descrição <input value={form.descricao} onChange={(e) => alterar('descricao', e.target.value)} maxLength={200} /></label></p>
         <p>
@@ -160,47 +216,10 @@ export default function Despesas() {
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar despesa'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>
-
-      {erro && <p role="alert">{erro}</p>}
-
-      <p>
-        <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
-        <button type="button" onClick={() => setMes('')}>Ver todas</button>
-      </p>
-
-      {despesas.length === 0 ? (
-        <p>Nenhuma despesa {mes ? 'neste mês' : 'cadastrada'}.</p>
-      ) : (
-        <ul aria-label="Lista de despesas">
-          {despesas.map((d) => (
-            <li key={d.id}>
-              <span>{d.descricao}</span>
-              {' · '}{nomeCategoria(d.categoriaId)}
-              {' · '}{moeda.format(d.valor)}
-              {' · vence '}{formatarData(d.vencimento)}
-              {' · '}<strong>{d.status}</strong>
-              {d.dataPagamento && <>{' em '}{formatarData(d.dataPagamento)}</>}{' '}
-              <button type="button" aria-label={`Editar ${d.descricao}`} onClick={() => comecarEdicao(d)}>Editar</button>{' '}
-              <button type="button" aria-label={`Excluir ${d.descricao}`} onClick={() => excluir(d.id)}>Excluir</button>{' '}
-              {d.status === 'Paga' ? (
-                <button type="button" aria-label={`Desfazer pagamento de ${d.descricao}`} onClick={() => desfazerPagamento(d.id)}>
-                  Desfazer pagamento
-                </button>
-              ) : pagando?.id === d.id ? (
-                <span role="group" aria-label={`Pagamento de ${d.descricao}`}>
-                  <label>Data do pagamento <input type="date" value={pagando.data} max={hoje()} onChange={(e) => setPagando({ id: d.id, data: e.target.value })} /></label>{' '}
-                  <button type="button" onClick={confirmarPagamento}>Confirmar pagamento</button>{' '}
-                  <button type="button" onClick={() => setPagando(null)}>Cancelar pagamento</button>
-                </span>
-              ) : (
-                <button type="button" aria-label={`Marcar ${d.descricao} como paga`} onClick={() => { setErro(''); setPagando({ id: d.id, data: hoje() }) }}>
-                  Marcar como paga
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+        </div>
+      </div>
     </section>
   )
 }
+
+const CLASSE_DA_SITUACAO: Record<Status, string> = { Paga: 'badge-pos', Pendente: 'badge-warn', Atrasada: 'badge-neg' }

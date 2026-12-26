@@ -139,9 +139,47 @@ export default function Receitas() {
   const nomeCategoria = (id: string) => categorias.find((c) => c.id === id)?.nome ?? '—'
 
   return (
-    <section aria-labelledby="titulo-receitas">
-      <h2 id="titulo-receitas">Receitas</h2>
+    <section aria-labelledby="titulo-receitas" className="tela">
+      <header className="tela-cabecalho">
+        <h2 id="titulo-receitas">Receitas</h2>
+      </header>
 
+      {erro && <p role="alert">{erro}</p>}
+
+      <div className="grade">
+      <div className="card card-lista">
+      <p className="filtros">
+        <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
+        <button type="button" onClick={() => setMes('')}>Ver todas</button>
+      </p>
+
+      {receitas.length === 0 ? (
+        <p className="vazio">Nenhuma receita {mes ? 'neste mês' : 'cadastrada'}.</p>
+      ) : (
+        <div className="tabela">
+        <ul aria-label="Lista de receitas" className="lista">
+          {receitas.map((r) => (
+            <li key={r.id}>
+              <span className="item-info">
+                <span className="item-titulo">{r.descricao}</span>
+                <span className="sep">{' · '}</span>{nomeCategoria(r.categoriaId)}
+                {' · '}<span className="item-valor">{moeda.format(r.valor)}</span>
+                {' · '}{formatarData(r.data)}
+                {' · '}<span>Referência: {formatarMes(r.mesEfetivo)}</span>
+              </span>
+              <span className="sep">{' · '}</span><span className={`badge ${r.status === 'Recebida' ? 'badge-pos' : 'badge-warn'}`}>{r.status}</span>{' '}
+              <span className="item-acoes">
+                <button type="button" aria-label={`Editar ${r.descricao}`} onClick={() => comecarEdicao(r)}>Editar</button>{' '}
+                <button type="button" aria-label={`Excluir ${r.descricao}`} onClick={() => excluir(r.id)}>Excluir</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+        </div>
+      )}
+      </div>
+
+      <div className="card card-form">
       <form onSubmit={(e) => { e.preventDefault(); salvar() }} aria-label={editando ? 'Editar receita' : 'Nova receita'}>
         <p><label>Descrição <input value={form.descricao} onChange={(e) => alterar('descricao', e.target.value)} maxLength={200} /></label></p>
         <p>
@@ -171,32 +209,8 @@ export default function Receitas() {
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar receita'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>
-
-      {erro && <p role="alert">{erro}</p>}
-
-      <p>
-        <label>Mês <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
-        <button type="button" onClick={() => setMes('')}>Ver todas</button>
-      </p>
-
-      {receitas.length === 0 ? (
-        <p>Nenhuma receita {mes ? 'neste mês' : 'cadastrada'}.</p>
-      ) : (
-        <ul aria-label="Lista de receitas">
-          {receitas.map((r) => (
-            <li key={r.id}>
-              <span>{r.descricao}</span>
-              {' · '}{nomeCategoria(r.categoriaId)}
-              {' · '}{moeda.format(r.valor)}
-              {' · '}{formatarData(r.data)}
-              {' · '}<span>Referência: {formatarMes(r.mesEfetivo)}</span>
-              {' · '}{r.status}{' '}
-              <button type="button" aria-label={`Editar ${r.descricao}`} onClick={() => comecarEdicao(r)}>Editar</button>{' '}
-              <button type="button" aria-label={`Excluir ${r.descricao}`} onClick={() => excluir(r.id)}>Excluir</button>
-            </li>
-          ))}
-        </ul>
-      )}
+      </div>
+      </div>
     </section>
   )
 }

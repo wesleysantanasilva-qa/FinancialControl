@@ -85,9 +85,45 @@ export default function Cartoes() {
   }
 
   return (
-    <section aria-labelledby="titulo-cartoes">
-      <h2 id="titulo-cartoes">Cartões</h2>
+    <section aria-labelledby="titulo-cartoes" className="tela">
+      <header className="tela-cabecalho">
+        <h2 id="titulo-cartoes">Cartões</h2>
+      </header>
 
+      {erro && <p role="alert">{erro}</p>}
+
+      <div className="grade">
+        <div className="card card-lista">
+          {cartoes.length === 0 ? (
+            <p className="vazio">Nenhum cartão cadastrado.</p>
+          ) : (
+            <div className="tabela">
+              <ul aria-label="Lista de cartões" className="lista">
+                {cartoes.map((c) => (
+                  <li key={c.id}>
+                    <span className="item-info">
+                      <span className="item-titulo">{c.nome}</span>
+                      <span className="sep">{' · '}</span>{'fecha dia '}{c.diaFechamento}
+                      {' · vence dia '}{c.diaVencimento}
+                    </span>
+                    {!c.ativo && <><span className="sep">{' · '}</span><strong className="badge">Inativo</strong></>}{' '}
+                    <span className="item-acoes">
+                      <button type="button" aria-label={`Editar ${c.nome}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
+                      {c.ativo ? (
+                        <button type="button" aria-label={`Inativar ${c.nome}`} onClick={() => executar(`/cartoes/${c.id}/inativar`, 'POST')}>Inativar</button>
+                      ) : (
+                        <button type="button" aria-label={`Reativar ${c.nome}`} onClick={() => executar(`/cartoes/${c.id}/reativar`, 'POST')}>Reativar</button>
+                      )}{' '}
+                      <button type="button" aria-label={`Excluir ${c.nome}`} onClick={() => excluir(c.id)}>Excluir</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <div className="card card-form">
       <form noValidate onSubmit={(e) => { e.preventDefault(); salvar() }} aria-label={editando ? 'Editar cartão' : 'Novo cartão'}>
         <p><label>Nome do cartão <input value={form.nome} onChange={(e) => alterar('nome', e.target.value)} maxLength={100} /></label></p>
         <p>
@@ -104,30 +140,8 @@ export default function Cartoes() {
         <button type="submit">{editando ? 'Salvar alterações' : 'Adicionar cartão'}</button>
         {editando && <>{' '}<button type="button" onClick={() => { setErro(''); limpar() }}>Cancelar</button></>}
       </form>
-
-      {erro && <p role="alert">{erro}</p>}
-
-      {cartoes.length === 0 ? (
-        <p>Nenhum cartão cadastrado.</p>
-      ) : (
-        <ul aria-label="Lista de cartões">
-          {cartoes.map((c) => (
-            <li key={c.id}>
-              <span>{c.nome}</span>
-              {' · fecha dia '}{c.diaFechamento}
-              {' · vence dia '}{c.diaVencimento}
-              {!c.ativo && <>{' · '}<strong>Inativo</strong></>}{' '}
-              <button type="button" aria-label={`Editar ${c.nome}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
-              {c.ativo ? (
-                <button type="button" aria-label={`Inativar ${c.nome}`} onClick={() => executar(`/cartoes/${c.id}/inativar`, 'POST')}>Inativar</button>
-              ) : (
-                <button type="button" aria-label={`Reativar ${c.nome}`} onClick={() => executar(`/cartoes/${c.id}/reativar`, 'POST')}>Reativar</button>
-              )}{' '}
-              <button type="button" aria-label={`Excluir ${c.nome}`} onClick={() => excluir(c.id)}>Excluir</button>
-            </li>
-          ))}
-        </ul>
-      )}
+        </div>
+      </div>
     </section>
   )
 }

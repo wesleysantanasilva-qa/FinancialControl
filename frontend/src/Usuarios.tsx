@@ -78,9 +78,66 @@ export default function Usuarios({ emailLogado }: { emailLogado: string }) {
   }
 
   return (
-    <section aria-labelledby="titulo-usuarios">
-      <h2 id="titulo-usuarios">Usuários</h2>
+    <section aria-labelledby="titulo-usuarios" className="tela">
+      <header className="tela-cabecalho">
+        <h2 id="titulo-usuarios">Usuários</h2>
+      </header>
 
+      {erro && <p role="alert">{erro}</p>}
+      {aviso && <p role="status">{aviso}</p>}
+
+      <div className="grade">
+        <div className="card card-lista">
+          {redefinindo && (
+            <form className="form-linha" onSubmit={(e) => { e.preventDefault(); redefinirSenha() }} aria-label={`Redefinir senha de ${redefinindo.email}`}>
+              <p>
+                <label>Nova senha temporária <input type="text" autoComplete="off" value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} /></label>{' '}
+                <button type="submit">Salvar senha</button>{' '}
+                <button type="button" onClick={() => { setRedefinindo(null); setNovaSenha(''); comecar() }}>Cancelar</button>
+              </p>
+            </form>
+          )}
+
+          <div className="tabela">
+            <ul aria-label="Lista de usuários" className="lista">
+              {usuarios.map((u) => {
+                const souEu = u.email === emailLogado
+                return (
+                  <li key={u.id}>
+                    <span className="item-info">
+                      <span className="item-titulo">{u.email}</span>
+                      <span className="sep">{' · '}</span>{NOME_DO_PAPEL[u.papel]}
+                    </span>
+                    <span className="sep">{' · '}</span>
+                    <span className={`badge ${u.bloqueado ? 'badge-neg' : 'badge-pos'}`}>{u.bloqueado ? 'Bloqueado' : 'Ativo'}</span>{' '}
+                    <span className="item-acoes">
+                      {u.bloqueado ? (
+                        <button type="button" aria-label={`Desbloquear ${u.email}`}
+                          onClick={() => acao(`/admin/usuarios/${u.id}/desbloquear`, 'POST', `${u.email} desbloqueado.`)}>Desbloquear</button>
+                      ) : (
+                        !souEu && (
+                          <button type="button" aria-label={`Bloquear ${u.email}`}
+                            onClick={() => acao(`/admin/usuarios/${u.id}/bloquear`, 'POST', `${u.email} bloqueado.`)}>Bloquear</button>
+                        )
+                      )}{' '}
+                      <button type="button" aria-label={`Redefinir senha de ${u.email}`}
+                        onClick={() => { comecar(); setRedefinindo(u); setNovaSenha('') }}>Redefinir senha</button>{' '}
+                      {u.papel === 'Admin' ? (
+                        <button type="button" aria-label={`Tornar ${u.email} usuário comum`}
+                          onClick={() => acao(`/admin/usuarios/${u.id}/papel`, 'PUT', `${u.email} agora é usuário comum.`, { papel: 'Usuario' })}>Tornar usuário comum</button>
+                      ) : (
+                        <button type="button" aria-label={`Tornar ${u.email} administrador`}
+                          onClick={() => acao(`/admin/usuarios/${u.id}/papel`, 'PUT', `${u.email} agora é administrador.`, { papel: 'Admin' })}>Tornar administrador</button>
+                      )}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        </div>
+
+        <div className="card card-form">
       <form onSubmit={(e) => { e.preventDefault(); criar() }} aria-label="Novo usuário">
         <p><label>E-mail <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label></p>
         <p>
@@ -97,50 +154,8 @@ export default function Usuarios({ emailLogado }: { emailLogado: string }) {
         </p>
         <button type="submit">Criar usuário</button>
       </form>
-
-      {erro && <p role="alert">{erro}</p>}
-      {aviso && <p role="status">{aviso}</p>}
-
-      {redefinindo && (
-        <form onSubmit={(e) => { e.preventDefault(); redefinirSenha() }} aria-label={`Redefinir senha de ${redefinindo.email}`}>
-          <p>
-            <label>Nova senha temporária <input type="text" autoComplete="off" value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} /></label>{' '}
-            <button type="submit">Salvar senha</button>{' '}
-            <button type="button" onClick={() => { setRedefinindo(null); setNovaSenha(''); comecar() }}>Cancelar</button>
-          </p>
-        </form>
-      )}
-
-      <ul aria-label="Lista de usuários">
-        {usuarios.map((u) => {
-          const souEu = u.email === emailLogado
-          return (
-            <li key={u.id}>
-              <span>{u.email}</span>
-              {' · '}{NOME_DO_PAPEL[u.papel]}
-              {' · '}{u.bloqueado ? 'Bloqueado' : 'Ativo'}{' '}
-              {u.bloqueado ? (
-                <button type="button" aria-label={`Desbloquear ${u.email}`}
-                  onClick={() => acao(`/admin/usuarios/${u.id}/desbloquear`, 'POST', `${u.email} desbloqueado.`)}>Desbloquear</button>
-              ) : (
-                !souEu && (
-                  <button type="button" aria-label={`Bloquear ${u.email}`}
-                    onClick={() => acao(`/admin/usuarios/${u.id}/bloquear`, 'POST', `${u.email} bloqueado.`)}>Bloquear</button>
-                )
-              )}{' '}
-              <button type="button" aria-label={`Redefinir senha de ${u.email}`}
-                onClick={() => { comecar(); setRedefinindo(u); setNovaSenha('') }}>Redefinir senha</button>{' '}
-              {u.papel === 'Admin' ? (
-                <button type="button" aria-label={`Tornar ${u.email} usuário comum`}
-                  onClick={() => acao(`/admin/usuarios/${u.id}/papel`, 'PUT', `${u.email} agora é usuário comum.`, { papel: 'Usuario' })}>Tornar usuário comum</button>
-              ) : (
-                <button type="button" aria-label={`Tornar ${u.email} administrador`}
-                  onClick={() => acao(`/admin/usuarios/${u.id}/papel`, 'PUT', `${u.email} agora é administrador.`, { papel: 'Admin' })}>Tornar administrador</button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+        </div>
+      </div>
     </section>
   )
 }
