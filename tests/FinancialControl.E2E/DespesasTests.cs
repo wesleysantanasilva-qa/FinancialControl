@@ -43,7 +43,7 @@ public class DespesasTests : PageTest
 
         await Page.GotoAsync(Url);
         await Page.GetByLabel("E-mail").FillAsync(email);
-        await Page.GetByLabel("Senha").FillAsync(Senha);
+        await Page.GetByLabel("Senha", new() { Exact = true }).FillAsync(Senha);
         await Botao("Entrar").ClickAsync();
         await AbrirDespesasAsync();
         return email;

@@ -41,7 +41,7 @@ public class ComprasTests : PageTest
 
         await Page.GotoAsync(Url);
         await Page.GetByLabel("E-mail").FillAsync(email);
-        await Page.GetByLabel("Senha").FillAsync(Senha);
+        await Page.GetByLabel("Senha", new() { Exact = true }).FillAsync(Senha);
         await Botao("Entrar").ClickAsync();
         await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Saldo do mês" })).ToBeVisibleAsync();
     }

@@ -19,7 +19,7 @@ public class LoginTests : PageTest
     {
         await Page.GotoAsync(Url);
         await Page.GetByLabel("E-mail").FillAsync(email);
-        await Page.GetByLabel("Senha").FillAsync(senha);
+        await Page.GetByLabel("Senha", new() { Exact = true }).FillAsync(senha);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
     }
 
@@ -29,6 +29,75 @@ public class LoginTests : PageTest
         var email = await CadastrarAsync();
         await EntrarAsync(email, Senha);
         await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
+    }
+
+    private ILocator CampoSenha => Page.GetByLabel("Senha", new() { Exact = true });
+
+    /// <summary>Compara o valor do campo sem pôr a senha na mensagem de falha.</summary>
+    private async Task AssertSenhaDigitadaIntactaAsync() =>
+        Assert.True(await CampoSenha.InputValueAsync() == Senha, "O texto digitado no campo Senha mudou.");
+
+    [Fact]
+    public async Task Tela_de_login_tem_o_titulo_Financial_Control()
+    {
+        await Page.GotoAsync(Url);
+
+        await Expect(Page).ToHaveTitleAsync("Financial Control");
+    }
+
+    [Fact]
+    public async Task Botao_de_senha_mostra_e_oculta_sem_mudar_o_texto_digitado()
+    {
+        await Page.GotoAsync(Url);
+        await CampoSenha.FillAsync(Senha);
+        await Expect(CampoSenha).ToHaveAttributeAsync("type", "password");
+        await Expect(CampoSenha).ToHaveAttributeAsync("autocomplete", "current-password");
+
+        var mostrar = Page.GetByRole(AriaRole.Button, new() { Name = "Mostrar senha", Exact = true });
+        await Expect(mostrar).ToHaveAttributeAsync("aria-pressed", "false");
+        await mostrar.ClickAsync();
+
+        await Expect(CampoSenha).ToHaveAttributeAsync("type", "text");
+        await AssertSenhaDigitadaIntactaAsync();
+        var ocultar = Page.GetByRole(AriaRole.Button, new() { Name = "Ocultar senha", Exact = true });
+        await Expect(ocultar).ToHaveAttributeAsync("aria-pressed", "true");
+        await ocultar.ClickAsync();
+
+        await Expect(CampoSenha).ToHaveAttributeAsync("type", "password");
+        await AssertSenhaDigitadaIntactaAsync();
+        await Expect(mostrar).ToHaveAttributeAsync("aria-pressed", "false");
+        // O botão não envia o formulário: continua na tela de login, sem erro.
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Entrar");
+        await Expect(Page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Tab_vai_do_campo_senha_para_o_botao_de_mostrar_e_depois_para_Entrar()
+    {
+        await Page.GotoAsync(Url);
+        await CampoSenha.FocusAsync();
+
+        await Page.Keyboard.PressAsync("Tab");
+        await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Mostrar senha", Exact = true })).ToBeFocusedAsync();
+        await Page.Keyboard.PressAsync("Tab");
+        await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Entrar", Exact = true })).ToBeFocusedAsync();
+    }
+
+    [Fact]
+    public async Task Senha_visivel_volta_a_ficar_oculta_ao_sair_e_voltar_para_o_login()
+    {
+        var email = await CadastrarAsync();
+        await Page.GotoAsync(Url);
+        await Page.GetByLabel("E-mail").FillAsync(email);
+        await CampoSenha.FillAsync(Senha);
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Mostrar senha", Exact = true }).ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Entrar", Exact = true }).ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
+
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Sair", Exact = true }).ClickAsync();
+
+        await Expect(CampoSenha).ToHaveAttributeAsync("type", "password");
+        await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Mostrar senha", Exact = true })).ToHaveAttributeAsync("aria-pressed", "false");
     }
 
     [Fact]

@@ -15,7 +15,7 @@ public class LogoutTests : PageTest
         await ContasDeTeste.CriarAsync(Playwright, email, Senha);
         await Page.GotoAsync(Url);
         await Page.GetByLabel("E-mail").FillAsync(email);
-        await Page.GetByLabel("Senha").FillAsync(Senha);
+        await Page.GetByLabel("Senha", new() { Exact = true }).FillAsync(Senha);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Entrar", Exact = true }).ClickAsync();
         await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync($"Olá, {email}");
         return email;

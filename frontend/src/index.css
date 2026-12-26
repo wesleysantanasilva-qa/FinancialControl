@@ -153,6 +153,34 @@ select:hover {
   border-color: var(--muted);
 }
 
+/* Senha com o botão de mostrar/ocultar dentro do campo, à direita. */
+.campo-senha {
+  position: relative;
+  display: block;
+}
+
+.campo-senha input {
+  padding-right: 52px;
+}
+
+.campo-senha-botao {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.campo-senha-botao:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
 label {
   display: grid;
   gap: 6px;
@@ -335,51 +363,80 @@ form > button {
   overflow-wrap: anywhere;
 }
 
+/* Barra do topo com o botão do menu: só existe na tela estreita. */
+.barra-topo {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .app {
+    --altura-barra: 64px;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
 
-  .menu {
-    position: static;
-    height: auto;
-    gap: 16px;
-    padding: 16px;
-    border-right: none;
+  .barra-topo {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: var(--altura-barra);
+    padding: 0 12px 0 8px;
+    background: var(--surface);
     border-bottom: 1px solid var(--line);
   }
 
-  .menu nav {
-    flex-direction: row;
-    flex-wrap: wrap;
+  /* Fundo escurecido atrás do painel; a barra fica por cima, para o "X" continuar ao alcance. */
+  .menu-fundo {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: color-mix(in srgb, var(--hero) 60%, transparent);
   }
 
-  .menu nav button {
-    width: auto;
-    background: var(--surface-2);
-    color: var(--ink);
+  /* Painel que desliza da esquerda, abaixo da barra. Fechado, fica invisível e fora do Tab. */
+  .menu {
+    position: fixed;
+    top: var(--altura-barra);
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    width: min(85vw, 340px);
+    height: auto;
+    gap: 20px;
+    padding: 16px;
+    border-right: 1px solid var(--line);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+    overscroll-behavior: contain;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s linear 0.22s;
   }
 
-  .menu-rodape {
-    margin-top: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    padding-top: 12px;
+  .menu[data-aberto="true"] {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.22s ease, visibility 0s;
   }
 
-  .menu-usuario {
-    grid-column: 1 / -1;
-    padding: 0;
+  /* O nome já aparece na barra do topo. */
+  .menu > .marca {
+    display: none;
   }
+}
 
-  .menu-tema {
-    padding-left: 0;
-    justify-content: flex-start;
+/* Sem deslize para quem pede menos movimento: o painel só aparece e some. */
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  .menu,
+  .menu[data-aberto="true"] {
+    transition: none;
   }
+}
 
-  .menu-rodape > button {
-    width: auto;
-  }
+@media (max-width: 900px) {
 
   h1 {
     font-size: 28px;
