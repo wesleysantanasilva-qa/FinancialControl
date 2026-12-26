@@ -4,15 +4,32 @@ using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Domain.Compras;
 
+/// <summary>Por que o ajuste manual de uma parcela foi recusado.</summary>
+public enum ErroAjusteParcela
+{
+    ParcelaNaoEncontrada,
+    ParcelaTravada,
+
+    /// <summary>Não há parcela posterior (em aberto) para receber a diferença: a última não pode ser ajustada.</summary>
+    SemParcelasPosteriores,
+
+    /// <summary>A redistribuição deixaria alguma parcela posterior abaixo de R$ 0,01.</summary>
+    RedistribuicaoInvalida,
+}
+
 /// <summary>
-/// Compra no cartão de crédito. Não é despesa avulsa: entra no saldo pelo total da fatura,
-/// no mês do vencimento dela.
+/// Compra no cartão de crédito, à vista (1 parcela) ou parcelada (até 48). Não é despesa avulsa: cada parcela
+/// entra no saldo projetado do mês do seu vencimento. A compra em si nunca é somada, só as parcelas.
 /// </summary>
 /// <remarks>
-/// O vencimento da fatura é calculado e gravado no lançamento, com os dias vigentes do cartão
-/// (<see cref="Cartao.VencimentoDaFatura"/>). Ele só é recalculado quando a data, o cartão ou o ajuste
-/// manual mudam: editar os dias do cartão depois não move compras já lançadas.
-/// Com ajuste manual, o mês da fatura é o informado e o dia é o de vencimento do cartão nesse mês.
+/// O vencimento da 1ª parcela é calculado com os dias vigentes do cartão (<see cref="Cartao.VencimentoDaFatura"/>)
+/// ou, com ajuste manual, é o dia de vencimento do cartão no mês informado; as demais vencem mês a mês depois
+/// dela (<see cref="Parcelamento.Vencimentos"/>). Os vencimentos e valores ficam gravados nas parcelas e só são
+/// gerados de novo quando a data, o cartão, o valor, o número de parcelas ou o ajuste manual mudam: editar
+/// os dias do cartão depois não move compras já lançadas.
+/// O vencimento da 1ª parcela só é recalculado pelo cartão quando a data, o cartão ou o ajuste mudam (como na
+/// fatura única): mudar só o valor ou o número de parcelas refaz as parcelas a partir da 1ª já gravada, para
+/// que corrigir o valor não mude a compra de fatura depois de o fechamento do cartão ter sido editado.
 /// </remarks>
 public class Compra
 {
@@ -20,6 +37,8 @@ public class Compra
 
     /// <summary>O mesmo limite das receitas e despesas (numeric(14,2)).</summary>
     public const decimal ValorMaximo = Receita.ValorMaximo;
+
+    private readonly List<Parcela> _parcelas = [];
 
     private Compra() { } // EF Core
 
@@ -31,52 +50,111 @@ public class Compra
 
     public Guid CategoriaId { get; private set; }
 
+    /// <summary>Valor total da compra: sempre igual à soma das parcelas.</summary>
     public decimal Valor { get; private set; }
 
     public DateOnly DataCompra { get; private set; }
 
     public Guid CartaoId { get; private set; }
 
-    /// <summary>Data de vencimento da fatura em que a compra entra.</summary>
-    public DateOnly VencimentoFatura { get; private set; }
-
-    /// <summary>Mês da fatura (AAAA-MM do vencimento) ajustado à mão; nulo quando o cálculo é automático.</summary>
+    /// <summary>Mês da fatura da 1ª parcela (AAAA-MM do vencimento) ajustado à mão; nulo quando o cálculo é automático.</summary>
     public MesDeReferencia? MesFaturaAjustado { get; private set; }
 
-    /// <summary>Mês da fatura: o do vencimento. É por ele que a compra entra na lista e no saldo.</summary>
+    /// <summary>Parcelas em ordem de número (1, 2, ...). Compra à vista tem uma só.</summary>
+    public IReadOnlyList<Parcela> Parcelas => _parcelas.OrderBy(p => p.Numero).ToList();
+
+    public int QuantidadeParcelas => _parcelas.Count;
+
+    /// <summary>Vencimento da 1ª parcela.</summary>
+    public DateOnly VencimentoFatura => ObterParcela(1)!.Vencimento;
+
+    /// <summary>Mês da fatura da 1ª parcela.</summary>
     public MesDeReferencia MesFatura => MesDeReferencia.De(VencimentoFatura);
 
+    public bool TemParcelaTravada => _parcelas.Any(p => p.Travada);
+
+    public Parcela? ObterParcela(int numero) => _parcelas.FirstOrDefault(p => p.Numero == numero);
+
     /// <summary>
-    /// Lança a compra no <paramref name="cartao"/> e calcula o vencimento da fatura.
+    /// Lança a compra no <paramref name="cartao"/> e gera as parcelas.
     /// <paramref name="hoje"/> é a data local do usuário: compra no futuro é recusada.
     /// </summary>
     public static Compra Criar(string usuarioId, string descricao, Guid categoriaId, decimal valor,
-        DateOnly dataCompra, Cartao cartao, DateOnly hoje, MesDeReferencia? mesFaturaAjustado = null)
+        DateOnly dataCompra, Cartao cartao, DateOnly hoje, MesDeReferencia? mesFaturaAjustado = null,
+        int quantidadeParcelas = 1)
     {
         if (string.IsNullOrWhiteSpace(usuarioId))
             throw new ArgumentException("Usuário obrigatório.", nameof(usuarioId));
         if (!cartao.Ativo) throw new InvalidOperationException("Cartão inativo não recebe novas compras.");
 
         var compra = new Compra { Id = Guid.NewGuid(), UsuarioId = usuarioId };
-        compra.Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado);
-        compra.VencimentoFatura = CalcularVencimento(cartao, dataCompra, mesFaturaAjustado);
+        compra.Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado, quantidadeParcelas);
+        compra.GerarParcelas(cartao, quantidadeParcelas);
         return compra;
     }
 
     /// <summary>
+    /// Indica se editar com estes dados geraria as parcelas de novo (o que descarta ajustes manuais de parcela).
+    /// </summary>
+    public bool RegeneraParcelas(decimal valor, DateOnly dataCompra, Guid cartaoId, MesDeReferencia? mesFaturaAjustado,
+        int quantidadeParcelas) =>
+        valor != Valor || dataCompra != DataCompra || cartaoId != CartaoId || mesFaturaAjustado != MesFaturaAjustado
+        || quantidadeParcelas != QuantidadeParcelas;
+
+    /// <summary>
     /// Substitui todos os campos. <paramref name="mesFaturaAjustado"/> nulo remove o ajuste manual.
-    /// O vencimento só é recalculado se a data, o cartão ou o ajuste mudarem.
+    /// As parcelas só são geradas de novo se a data, o cartão, o valor, o número de parcelas ou o ajuste mudarem
+    /// (<see cref="RegeneraParcelas"/>); nesse caso, nenhuma parcela pode estar travada.
     /// Um cartão inativo só é aceito se já for o cartão da compra.
     /// </summary>
     public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly dataCompra, Cartao cartao,
-        DateOnly hoje, MesDeReferencia? mesFaturaAjustado = null)
+        DateOnly hoje, MesDeReferencia? mesFaturaAjustado = null, int quantidadeParcelas = 1)
     {
         if (!cartao.Ativo && cartao.Id != CartaoId)
             throw new InvalidOperationException("Cartão inativo não recebe novas compras.");
 
-        var recalcular = dataCompra != DataCompra || cartao.Id != CartaoId || mesFaturaAjustado != MesFaturaAjustado;
-        Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado);
-        if (recalcular) VencimentoFatura = CalcularVencimento(cartao, dataCompra, mesFaturaAjustado);
+        var regenerar = RegeneraParcelas(valor, dataCompra, cartao.Id, mesFaturaAjustado, quantidadeParcelas);
+        if (regenerar && TemParcelaTravada)
+            throw new InvalidOperationException("Compra com parcela de fatura paga não pode mudar as parcelas.");
+
+        var recalcularPrimeiro = dataCompra != DataCompra || cartao.Id != CartaoId
+            || mesFaturaAjustado != MesFaturaAjustado;
+        var primeiroAtual = VencimentoFatura;
+
+        Preencher(descricao, categoriaId, valor, dataCompra, cartao, hoje, mesFaturaAjustado, quantidadeParcelas);
+        if (regenerar) GerarParcelas(cartao, quantidadeParcelas, recalcularPrimeiro ? null : primeiroAtual);
+    }
+
+    /// <summary>
+    /// Ajuste manual do valor da parcela <paramref name="numero"/>. A diferença para o valor atual é redistribuída
+    /// igualmente entre as parcelas posteriores não travadas (em centavos, com o resto na primeira delas), e a soma
+    /// continua igual ao total. Nulo se deu certo; senão, nada muda.
+    /// </summary>
+    /// <param name="valor">Novo valor, já validado (positivo, até 2 casas): ver <see cref="ValidarValor"/>.</param>
+    public ErroAjusteParcela? AjustarParcela(int numero, decimal valor)
+    {
+        if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
+
+        var parcela = ObterParcela(numero);
+        if (parcela is null) return ErroAjusteParcela.ParcelaNaoEncontrada;
+        if (parcela.Travada) return ErroAjusteParcela.ParcelaTravada;
+
+        var posteriores = Parcelas.Where(p => p.Numero > numero && !p.Travada).ToList();
+        if (posteriores.Count == 0) return ErroAjusteParcela.SemParcelasPosteriores;
+
+        // Diferença a repassar, em centavos: positiva quando a parcela diminuiu (as outras sobem).
+        var diferenca = Parcelamento.EmCentavos(parcela.Valor) - Parcelamento.EmCentavos(valor);
+        var basico = diferenca / posteriores.Count; // trunca em direção a zero
+        var resto = diferenca - basico * posteriores.Count;
+
+        var novos = posteriores
+            .Select((p, i) => Parcelamento.EmCentavos(p.Valor) + basico + (i == 0 ? resto : 0))
+            .ToList();
+        if (novos.Any(c => c < 1)) return ErroAjusteParcela.RedistribuicaoInvalida;
+
+        parcela.DefinirValor(valor);
+        for (var i = 0; i < posteriores.Count; i++) posteriores[i].DefinirValor(Parcelamento.DeCentavos(novos[i]));
+        return null;
     }
 
     public bool PertenceA(string usuarioId) => UsuarioId == usuarioId;
@@ -91,11 +169,20 @@ public class Compra
     /// <summary>A compra pode ser de hoje ou do passado (pela data local do usuário), nunca do futuro.</summary>
     public static bool DataCompraValida(DateOnly dataCompra, DateOnly hoje) => dataCompra <= hoje;
 
-    private static DateOnly CalcularVencimento(Cartao cartao, DateOnly dataCompra, MesDeReferencia? ajuste) =>
-        ajuste is { } mes ? cartao.VencimentoNoMes(mes) : cartao.VencimentoDaFatura(dataCompra);
+    /// <param name="primeiroVencimento">Vencimento da 1ª parcela a manter; nulo para calcular pelo cartão.</param>
+    private void GerarParcelas(Cartao cartao, int quantidade, DateOnly? primeiroVencimento = null)
+    {
+        var primeiro = primeiroVencimento
+            ?? (MesFaturaAjustado is { } mes ? cartao.VencimentoNoMes(mes) : cartao.VencimentoDaFatura(DataCompra));
+        var valores = Parcelamento.Dividir(Valor, quantidade);
+        var vencimentos = Parcelamento.Vencimentos(primeiro, cartao.DiaVencimento, quantidade);
+
+        _parcelas.Clear();
+        for (var i = 0; i < quantidade; i++) _parcelas.Add(new Parcela(i + 1, valores[i], vencimentos[i]));
+    }
 
     private void Preencher(string descricao, Guid categoriaId, decimal valor, DateOnly dataCompra, Cartao cartao,
-        DateOnly hoje, MesDeReferencia? mesFaturaAjustado)
+        DateOnly hoje, MesDeReferencia? mesFaturaAjustado, int quantidadeParcelas)
     {
         if (!DescricaoValida(descricao))
             throw new ArgumentException("A descrição da compra é obrigatória.", nameof(descricao));
@@ -103,6 +190,8 @@ public class Compra
             throw new ArgumentException("A descrição da compra é longa demais.", nameof(descricao));
         if (categoriaId == Guid.Empty) throw new ArgumentException("A categoria é obrigatória.", nameof(categoriaId));
         if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
+        if (Parcelamento.Validar(valor, quantidadeParcelas) is { } erroParcelas)
+            throw new ArgumentException(erroParcelas.ToString(), nameof(quantidadeParcelas));
         if (!DataCompraValida(dataCompra, hoje))
             throw new ArgumentException("A data da compra não pode ser futura.", nameof(dataCompra));
         if (!cartao.PertenceA(UsuarioId))

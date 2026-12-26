@@ -192,18 +192,51 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
 
-                    b.Property<DateOnly>("VencimentoFatura")
-                        .HasColumnType("date");
-
                     b.HasKey("Id");
 
                     b.HasIndex("CartaoId");
 
                     b.HasIndex("CategoriaId");
 
-                    b.HasIndex("UsuarioId", "VencimentoFatura");
+                    b.HasIndex("UsuarioId");
 
                     b.ToTable("Compras", (string)null);
+                });
+
+            modelBuilder.Entity("FinancialControl.Domain.Compras.Parcela", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompraId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Travada")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<DateOnly>("Vencimento")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Vencimento");
+
+                    b.HasIndex("CompraId", "Numero")
+                        .IsUnique();
+
+                    b.ToTable("Parcelas", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Parcelas_Numero", "\"Numero\" BETWEEN 1 AND 48");
+
+                            t.HasCheckConstraint("CK_Parcelas_Valor", "\"Valor\" >= 0.01");
+                        });
                 });
 
             modelBuilder.Entity("FinancialControl.Domain.Despesas.Despesa", b =>
@@ -537,6 +570,15 @@ namespace FinancialControl.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("FinancialControl.Domain.Compras.Parcela", b =>
+                {
+                    b.HasOne("FinancialControl.Domain.Compras.Compra", null)
+                        .WithMany("Parcelas")
+                        .HasForeignKey("CompraId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FinancialControl.Domain.Despesas.Despesa", b =>
                 {
                     b.HasOne("FinancialControl.Domain.Categorias.Categoria", null)
@@ -616,6 +658,11 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("FinancialControl.Domain.Compras.Compra", b =>
+                {
+                    b.Navigation("Parcelas");
                 });
 #pragma warning restore 612, 618
         }

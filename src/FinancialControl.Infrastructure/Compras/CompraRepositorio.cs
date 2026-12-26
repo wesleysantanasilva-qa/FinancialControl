@@ -15,16 +15,21 @@ public class CompraRepositorio(AppDbContext db) : ICompraRepositorio
         {
             var inicio = mes.PrimeiroDia;
             var fim = inicio.AddMonths(1);
-            consulta = consulta.Where(c => c.VencimentoFatura >= inicio && c.VencimentoFatura < fim);
+            consulta = consulta.Where(c => c.Parcelas.Any(p => p.Vencimento >= inicio && p.Vencimento < fim));
         }
         if (cartaoId is { } id) consulta = consulta.Where(c => c.CartaoId == id);
+
+        // Ordena pelo vencimento da 1ª parcela, como era o da fatura única antes do parcelamento.
         return consulta
-            .OrderBy(c => c.VencimentoFatura).ThenBy(c => c.DataCompra).ThenBy(c => c.Descricao)
+            .Include(c => c.Parcelas)
+            .OrderBy(c => c.Parcelas.Where(p => p.Numero == 1).Select(p => p.Vencimento).First())
+            .ThenBy(c => c.DataCompra).ThenBy(c => c.Descricao).ThenBy(c => c.Id)
+            .AsSplitQuery()
             .ToListAsync(ct);
     }
 
     public Task<Compra?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default) =>
-        db.Compras.FirstOrDefaultAsync(c => c.Id == id && c.UsuarioId == usuarioId, ct);
+        db.Compras.Include(c => c.Parcelas).FirstOrDefaultAsync(c => c.Id == id && c.UsuarioId == usuarioId, ct);
 
     public void Adicionar(Compra compra) => db.Compras.Add(compra);
 

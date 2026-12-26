@@ -10,12 +10,13 @@ namespace FinancialControl.Application.Compras;
 public interface ICompraRepositorio
 {
     /// <summary>
-    /// Compras do usuário, opcionalmente só as da fatura que vence no mês informado e só as do cartão informado.
+    /// Compras do usuário, com as parcelas. Opcionalmente só as que têm ao menos uma parcela vencendo no mês
+    /// informado e só as do cartão informado.
     /// </summary>
     Task<List<Compra>> ListarAsync(string usuarioId, MesDeReferencia? mesFatura, Guid? cartaoId,
         CancellationToken ct = default);
 
-    /// <summary>Uma compra do usuário; nulo se não existir ou for de outro usuário.</summary>
+    /// <summary>Uma compra do usuário, com as parcelas; nulo se não existir ou for de outro usuário.</summary>
     Task<Compra?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default);
 
     void Adicionar(Compra compra);
@@ -40,14 +41,23 @@ public enum ErroCompra
     CartaoInvalido,
     CartaoInativo,
     MesFaturaInvalido,
+    QuantidadeParcelasInvalida,
+    ValorInsuficienteParaParcelas,
+
+    /// <summary>A operação mexeria numa parcela de fatura paga.</summary>
+    ParcelaTravada,
+    ParcelaNaoEncontrada,
+    SemParcelasPosteriores,
+    RedistribuicaoInvalida,
 }
 
 /// <summary>
 /// Dados enviados ao criar ou editar uma compra. <see cref="MesFatura"/> é o ajuste manual opcional
-/// (AAAA-MM do vencimento); nulo ou vazio deixa o cálculo automático.
+/// (AAAA-MM do vencimento da 1ª parcela); nulo ou vazio deixa o cálculo automático.
+/// <see cref="QuantidadeParcelas"/> nulo vale 1 (à vista).
 /// </summary>
 public sealed record DadosCompra(string? Descricao, Guid? CategoriaId, decimal? Valor, DateOnly? DataCompra,
-    Guid? CartaoId, string? MesFatura);
+    Guid? CartaoId, string? MesFatura, int? QuantidadeParcelas = null);
 
 public sealed record ResultadoCompra(Compra? Compra, ErroCompra? Erro)
 {
@@ -65,7 +75,7 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
     public Task<Compra?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default) =>
         repositorio.ObterAsync(id, usuarioId, ct);
 
-    /// <summary>Lança a compra. <paramref name="hoje"/> é a data local do usuário.</summary>
+    /// <summary>Lança a compra e gera as parcelas. <paramref name="hoje"/> é a data local do usuário.</summary>
     public async Task<ResultadoCompra> CriarAsync(string usuarioId, DadosCompra dados, DateOnly hoje,
         CancellationToken ct = default)
     {
@@ -73,14 +83,15 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         if (v.Erro is { } erro) return ResultadoCompra.Falha(erro);
 
         var compra = Compra.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
-            dados.DataCompra!.Value, v.Cartao!, hoje, v.MesFatura);
+            dados.DataCompra!.Value, v.Cartao!, hoje, v.MesFatura, v.QuantidadeParcelas);
         repositorio.Adicionar(compra);
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok(compra);
     }
 
     /// <summary>
-    /// Edita a compra. Mudar a data ou o cartão recalcula a fatura, a menos que haja ajuste manual.
+    /// Edita a compra (substitui todos os campos). Mudar a data, o cartão, o valor, o número de parcelas ou o
+    /// ajuste manual gera as parcelas de novo, o que é recusado se alguma estiver travada (fatura paga).
     /// </summary>
     public async Task<ResultadoCompra> EditarAsync(Guid id, string usuarioId, DadosCompra dados, DateOnly hoje,
         CancellationToken ct = default)
@@ -91,24 +102,68 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         var v = await ValidarAsync(usuarioId, dados, hoje, cartaoAtual: compra.CartaoId, ct);
         if (v.Erro is { } erro) return ResultadoCompra.Falha(erro);
 
+        if (compra.TemParcelaTravada && compra.RegeneraParcelas(dados.Valor!.Value, dados.DataCompra!.Value,
+                v.Cartao!.Id, v.MesFatura, v.QuantidadeParcelas))
+            return ResultadoCompra.Falha(ErroCompra.ParcelaTravada);
+
         compra.Alterar(dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value, dados.DataCompra!.Value,
-            v.Cartao!, hoje, v.MesFatura);
+            v.Cartao!, hoje, v.MesFatura, v.QuantidadeParcelas);
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok(compra);
     }
 
+    /// <summary>Exclui a compra e todas as parcelas. Compra com parcela travada (fatura paga) não pode ser excluída.</summary>
     public async Task<ResultadoCompra> ExcluirAsync(Guid id, string usuarioId, CancellationToken ct = default)
     {
         var compra = await repositorio.ObterAsync(id, usuarioId, ct);
         if (compra is null) return ResultadoCompra.Falha(ErroCompra.NaoEncontrada);
+        if (compra.TemParcelaTravada) return ResultadoCompra.Falha(ErroCompra.ParcelaTravada);
 
         repositorio.Remover(compra);
         await repositorio.SalvarAsync(ct);
         return ResultadoCompra.Ok();
     }
 
+    /// <summary>
+    /// Ajuste manual do valor da parcela <paramref name="numero"/>: a diferença vai para as parcelas posteriores
+    /// em aberto (ver <see cref="Compra.AjustarParcela"/>).
+    /// </summary>
+    public async Task<ResultadoCompra> AjustarParcelaAsync(Guid id, string usuarioId, int numero, decimal? valor,
+        CancellationToken ct = default)
+    {
+        var compra = await repositorio.ObterAsync(id, usuarioId, ct);
+        if (compra is null) return ResultadoCompra.Falha(ErroCompra.NaoEncontrada);
+        var parcela = compra.ObterParcela(numero);
+        if (parcela is null) return ResultadoCompra.Falha(ErroCompra.ParcelaNaoEncontrada);
+        if (parcela.Travada) return ResultadoCompra.Falha(ErroCompra.ParcelaTravada);
+        if (ErroDoValor(valor) is { } erroValor) return ResultadoCompra.Falha(erroValor);
+
+        ErroCompra? erro = compra.AjustarParcela(numero, valor!.Value) switch
+        {
+            null => null,
+            ErroAjusteParcela.ParcelaNaoEncontrada => ErroCompra.ParcelaNaoEncontrada,
+            ErroAjusteParcela.ParcelaTravada => ErroCompra.ParcelaTravada,
+            ErroAjusteParcela.SemParcelasPosteriores => ErroCompra.SemParcelasPosteriores,
+            _ => ErroCompra.RedistribuicaoInvalida,
+        };
+        if (erro is { } e) return ResultadoCompra.Falha(e);
+
+        await repositorio.SalvarAsync(ct);
+        return ResultadoCompra.Ok(compra);
+    }
+
+    private static ErroCompra? ErroDoValor(decimal? valor) => valor is not { } v
+        ? ErroCompra.ValorObrigatorio
+        : Compra.ValidarValor(v) switch
+        {
+            ErroValor.NaoPositivo => ErroCompra.ValorNaoPositivo,
+            ErroValor.MaisDeDuasCasas => ErroCompra.ValorComMaisDeDuasCasas,
+            ErroValor.AcimaDoMaximo => ErroCompra.ValorAcimaDoMaximo,
+            _ => null,
+        };
+
     private sealed record Validacao(ErroCompra? Erro, Domain.Cartoes.Cartao? Cartao = null,
-        MesDeReferencia? MesFatura = null);
+        MesDeReferencia? MesFatura = null, int QuantidadeParcelas = 1);
 
     /// <param name="cartaoAtual">
     /// Cartão que a compra já tem (na edição). Ele continua aceito mesmo inativo; outro cartão inativo, não.
@@ -120,13 +175,15 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         if (!Compra.DescricaoCabe(dados.Descricao!)) return new(ErroCompra.DescricaoLonga);
         if (dados.CategoriaId is not { } categoriaId || categoriaId == Guid.Empty)
             return new(ErroCompra.CategoriaObrigatoria);
-        if (dados.Valor is not { } valor) return new(ErroCompra.ValorObrigatorio);
-        switch (Compra.ValidarValor(valor))
+        if (ErroDoValor(dados.Valor) is { } erroValor) return new(erroValor);
+
+        var quantidade = dados.QuantidadeParcelas ?? 1;
+        switch (Parcelamento.Validar(dados.Valor!.Value, quantidade))
         {
-            case ErroValor.NaoPositivo: return new(ErroCompra.ValorNaoPositivo);
-            case ErroValor.MaisDeDuasCasas: return new(ErroCompra.ValorComMaisDeDuasCasas);
-            case ErroValor.AcimaDoMaximo: return new(ErroCompra.ValorAcimaDoMaximo);
+            case ErroParcelamento.QuantidadeInvalida: return new(ErroCompra.QuantidadeParcelasInvalida);
+            case ErroParcelamento.ValorInsuficiente: return new(ErroCompra.ValorInsuficienteParaParcelas);
         }
+
         if (dados.DataCompra is not { } data) return new(ErroCompra.DataObrigatoria);
         if (!Compra.DataCompraValida(data, hoje)) return new(ErroCompra.DataFutura);
         if (dados.CartaoId is not { } cartaoId || cartaoId == Guid.Empty) return new(ErroCompra.CartaoObrigatorio);
@@ -147,6 +204,6 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         if (cartao is null) return new(ErroCompra.CartaoInvalido);
         if (!cartao.Ativo && cartao.Id != cartaoAtual) return new(ErroCompra.CartaoInativo);
 
-        return new(null, cartao, mesFatura);
+        return new(null, cartao, mesFatura, quantidade);
     }
 }

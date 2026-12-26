@@ -412,4 +412,75 @@ public class SaldoDoMesTests
         Assert.Equal(0m, saldo.FaturasCartao);
         Assert.Equal(0m, saldo.SaldoProjetado);
     }
+
+    // ---- Compras parceladas (US08) ----
+
+    private static readonly MesDeReferencia Marco = new(2027, 3);
+
+    private static Compra CompraParcelada(decimal valor, int parcelas, string data = "2026-12-09") =>
+        Compra.Criar(Usuario, "Compra", Categoria, valor, DateOnly.Parse(data), Cartao10e17, Hoje,
+            quantidadeParcelas: parcelas);
+
+    [Fact]
+    public void Cenario_de_referencia_com_250_em_3x_so_tira_a_1a_parcela_de_dezembro()
+    {
+        var saldo = CalcularComCompras(Dezembro,
+            [Recebida(3000.00m), Prevista(2000.00m)],
+            [Paga(1200.50m), Pendente(800.25m), Atrasada(300.00m)],
+            [CompraParcelada(250.00m, 3)]); // 83,34 em 17/12/2026, 83,33 em 17/01 e 83,33 em 17/02/2027
+
+        Assert.Equal(83.34m, saldo.FaturasCartao);
+        Assert.Equal(2615.91m, saldo.SaldoProjetado);     // 5000,00 − 2300,75 − 83,34
+        Assert.Equal(1799.50m, saldo.SaldoRealizado);     // 3000,00 − 1200,50: o cartão não entra
+    }
+
+    [Fact]
+    public void Parcelas_seguintes_entram_cada_uma_no_mes_do_seu_vencimento()
+    {
+        var compras = new[] { CompraParcelada(250.00m, 3) };
+
+        var janeiro = CalcularComCompras(Janeiro, [], [], compras);
+        var fevereiro = CalcularComCompras(Fevereiro, [], [], compras);
+        var marco = CalcularComCompras(Marco, [], [], compras);
+
+        Assert.Equal(83.33m, janeiro.FaturasCartao);
+        Assert.Equal(-83.33m, janeiro.SaldoProjetado);
+        Assert.Equal(0m, janeiro.SaldoRealizado);
+        Assert.Equal(83.33m, fevereiro.FaturasCartao);
+        Assert.Equal(-83.33m, fevereiro.SaldoProjetado);
+        Assert.Equal(0m, marco.FaturasCartao);
+    }
+
+    [Fact]
+    public void Compra_a_vista_continua_dando_projetado_2449_25()
+    {
+        var saldo = CalcularComCompras(Dezembro,
+            [Recebida(3000.00m), Prevista(2000.00m)],
+            [Paga(1200.50m), Pendente(800.25m), Atrasada(300.00m)],
+            [CompraParcelada(250.00m, 1)]);
+
+        Assert.Equal(250.00m, saldo.FaturasCartao);
+        Assert.Equal(2449.25m, saldo.SaldoProjetado);
+    }
+
+    [Fact]
+    public void Parcelas_de_compras_diferentes_no_mesmo_mes_se_somam()
+    {
+        // 100,00 em 2x: 50,00 em 17/12 e 17/01. 30,00 em 3x comprada em 10/12: 10,00 em 17/01, 17/02 e 17/03.
+        var compras = new[] { CompraParcelada(100.00m, 2), CompraParcelada(30.00m, 3, "2026-12-10") };
+
+        Assert.Equal(50.00m, CalcularComCompras(Dezembro, [], [], compras).FaturasCartao);
+        Assert.Equal(60.00m, CalcularComCompras(Janeiro, [], [], compras).FaturasCartao);  // 50,00 + 10,00
+        Assert.Equal(10.00m, CalcularComCompras(Fevereiro, [], [], compras).FaturasCartao);
+    }
+
+    [Fact]
+    public void Parcela_ajustada_entra_no_saldo_com_o_valor_ajustado()
+    {
+        var compra = CompraParcelada(250.00m, 3);
+        compra.AjustarParcela(1, 100.00m); // 100,00 / 75,00 / 75,00
+
+        Assert.Equal(100.00m, CalcularComCompras(Dezembro, [], [], [compra]).FaturasCartao);
+        Assert.Equal(75.00m, CalcularComCompras(Janeiro, [], [], [compra]).FaturasCartao);
+    }
 }
