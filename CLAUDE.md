@@ -28,6 +28,11 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 - API: `dotnet run --project src/FinancialControl.Web` (porta 5000, ambiente Development)
 - Front: `cd frontend && npm run dev` (porta 5173; o proxy do Vite repassa as rotas da API, listadas em `frontend/vite.config.ts`: ao criar uma rota nova na API, inclua-a lá)
 - E2E (exige banco, API e front no ar): `dotnet test tests/FinancialControl.E2E`
+  - Os testes criam os próprios usuários pelo admin (`/admin/usuarios`), então precisam das credenciais dele. **Sem elas, todos os E2E que cadastram usuário falham** com "Configure o admin dos testes E2E".
+  - Configure o mesmo admin para a API e para os testes, de um destes jeitos:
+    - user-secrets da API (os testes leem o mesmo `UserSecretsId`): `dotnet user-secrets set "Admin:Email" "<email>" --project src/FinancialControl.Web` e `dotnet user-secrets set "Admin:Senha" "<senha>" --project src/FinancialControl.Web`;
+    - ou variáveis de ambiente `Admin__Email` e `Admin__Senha`, definidas tanto no terminal da API quanto no dos testes (é o que o CI faz).
+  - A API cria o admin ao subir. Se o e-mail já existir no banco, ela só garante o papel Admin e **não troca a senha**: com senha diferente da gravada, o login do admin falha (401). Nesse caso use outro e-mail ou a senha original.
 - Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
 
 ## Ao iniciar uma tarefa
