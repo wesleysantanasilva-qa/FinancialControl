@@ -72,6 +72,12 @@ public class Compra
 
     public bool EhOcorrencia => RecorrenciaId is not null;
 
+    /// <summary>
+    /// Nasceu como ocorrência de uma compra recorrente (gasto fixo). Ao contrário de <see cref="RecorrenciaId"/>, não
+    /// se perde quando a recorrência é excluída e a compra é desvinculada: continua contando como fixo no planejamento.
+    /// </summary>
+    public bool VeioDeRecorrencia { get; private set; }
+
     /// <summary>Parcelas em ordem de número (1, 2, ...). Compra à vista tem uma só.</summary>
     public IReadOnlyList<Parcela> Parcelas => _parcelas.OrderBy(p => p.Numero).ToList();
 
@@ -129,6 +135,7 @@ public class Compra
         var compra = new Compra
         {
             Id = Guid.NewGuid(), UsuarioId = recorrencia.UsuarioId, RecorrenciaId = recorrencia.Id, MesOcorrencia = mes,
+            VeioDeRecorrencia = true,
         };
         compra.Preencher(recorrencia.Descricao, recorrencia.CategoriaId, recorrencia.Valor, data, cartao, data,
             mesFaturaAjustado: null, quantidadeParcelas: 1, permitirDataFutura: true);
@@ -151,9 +158,12 @@ public class Compra
         RecorrenciaId = recorrencia.Id;
         MesOcorrencia = mes;
         AjustadaManualmente = false;
+        VeioDeRecorrencia = true;
     }
 
-    /// <summary>Tira o vínculo com a recorrência: a compra vira um registro normal.</summary>
+    /// <summary>
+    /// Tira o vínculo com a recorrência: a compra vira um registro normal. <see cref="VeioDeRecorrencia"/> fica.
+    /// </summary>
     public void Desvincular()
     {
         RecorrenciaId = null;

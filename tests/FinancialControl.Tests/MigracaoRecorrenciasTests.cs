@@ -140,8 +140,8 @@ public class MigracaoRecorrenciasTests : IAsyncLifetime
         await MigrarParaAsync(VersaoRecorrencias);
         await InserirRecorrenciaAsync();
         // A aplicação roda sempre no esquema mais novo: aplica as migrations seguintes (ReceitasFixas acrescentou
-        // colunas em Recorrencias) antes de ler pelo modelo atual.
-        await MigrarParaAsync("20261226175559_ReceitasFixas");
+        // colunas em Recorrencias; OrigemRecorrente, em Despesas e Compras) antes de ler pelo modelo atual.
+        await MigrarParaAsync("20261226203552_OrigemRecorrente");
 
         await using var db = NovoContexto();
         var recorrencia = await db.Recorrencias.SingleAsync();

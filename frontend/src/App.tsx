@@ -184,7 +184,7 @@ function AreaLogada({ usuario, sair }: { usuario: Usuario; sair: () => void }) {
       </aside>
       <main className="conteudo" inert={menuAberto}>
         <h1 title={usuario.email}>Olá, {usuario.email}</h1>
-        {tela === 'inicio' ? <Saldo />
+        {tela === 'inicio' ? <Saldo aoAbrir={setTela} />
           : tela === 'categorias' ? <Categorias />
           : tela === 'receitas' ? <Receitas aoGerenciarRecorrencia={gerenciarRecorrencia} />
           : tela === 'despesas' ? <Despesas aoGerenciarRecorrencia={gerenciarRecorrencia} />

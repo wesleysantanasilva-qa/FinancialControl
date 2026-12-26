@@ -11,6 +11,7 @@ export default defineConfig({
       '/receitas': 'http://localhost:5000',
       '/despesas': 'http://localhost:5000',
       '/saldo': 'http://localhost:5000',
+      '/planejamento': 'http://localhost:5000',
       '/cartoes': 'http://localhost:5000',
       '/compras': 'http://localhost:5000',
       '/faturas': 'http://localhost:5000',

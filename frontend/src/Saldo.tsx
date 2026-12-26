@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icone from './Icones'
 import { mesAtual, nomeDoMes, somarMeses } from './meses'
+import Painel, { type DestinoDoPainel } from './Painel'
 
 type SaldoDoMes = {
   mes: string
@@ -32,7 +33,8 @@ function Valor({ valor, testId }: { valor: number; testId: string }) {
   )
 }
 
-export default function Saldo() {
+/** `aoAbrir`: os links do painel (Ver despesas / Ver faturas) abrem a tela pedida. */
+export default function Saldo({ aoAbrir }: { aoAbrir?: (destino: DestinoDoPainel) => void }) {
   const [mes, setMes] = useState(mesAtual())
   const [saldo, setSaldo] = useState<SaldoDoMes | null>(null)
   /** Mês cuja carga falhou; o erro só aparece enquanto esse mês estiver na tela. */
@@ -117,6 +119,8 @@ export default function Saldo() {
           </small></p>
         </>
       )}
+
+      <Painel mes={mes} aoAbrir={aoAbrir} />
     </section>
   )
 }

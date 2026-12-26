@@ -997,6 +997,248 @@ button:disabled:hover {
   color: var(--muted);
 }
 
+/* ---------- Início: painel do mês (US12) ---------- */
+
+.painel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.painel-card {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.painel-card > h3 {
+  margin: 0;
+}
+
+.painel-card p {
+  margin: 0;
+}
+
+/* Vencimentos ocupa duas colunas quando a grade tem espaço para elas (sempre a partir desta largura). */
+@media (min-width: 1100px) {
+  .painel-largo {
+    grid-column: span 2;
+  }
+}
+
+.painel-aviso {
+  padding: 10px 12px;
+  border-radius: var(--raio-campo);
+  background: var(--neg-soft);
+  color: var(--neg);
+  font-weight: 600;
+}
+
+.painel-linha-destaque {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.painel-destaque {
+  font-family: var(--fonte-titulo);
+  font-weight: 700;
+  font-size: 34px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-sem-receita {
+  font-size: 22px;
+  color: var(--muted);
+}
+
+.painel-secundario {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.painel-barra {
+  display: flex;
+  height: 12px;
+  border-radius: var(--raio-pilula);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.painel-barra > span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+
+.painel-barra.nivel-atencao > span { background: var(--warn); }
+.painel-barra.nivel-acima > span { background: var(--neg); }
+
+.painel-barra-fina {
+  height: 8px;
+}
+
+.painel-barra-dupla > .segmento-fixo,
+.ponto.segmento-fixo {
+  background: var(--brand);
+}
+
+.painel-barra-dupla > .segmento-variavel,
+.ponto.segmento-variavel {
+  background: var(--amber);
+}
+
+.painel-vencimentos > li {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  padding: 10px 2px;
+}
+
+.painel-data {
+  flex: 0 0 auto;
+  min-width: 48px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-vencimentos .item-info {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.painel-selos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
+}
+
+.painel-selos .badge {
+  white-space: normal;
+}
+
+.painel-vencimentos .item-valor {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.painel-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-weight: 700;
+}
+
+.painel-links {
+  display: inline-flex;
+  gap: 16px;
+  font-weight: 600;
+}
+
+.painel-links a {
+  color: var(--brand);
+}
+
+.painel-comparacao {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.painel-comparacao > div {
+  display: grid;
+  gap: 2px;
+}
+
+.painel-comparacao dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.painel-comparacao dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-comparacao dd strong {
+  font-family: var(--fonte-titulo);
+  font-size: 18px;
+}
+
+.painel-comparacao dd span {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tom-pos { color: var(--pos); }
+.tom-neg { color: var(--neg); }
+.tom-warn { color: var(--warn); }
+
+.painel-categorias,
+.painel-partes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.painel-categorias > li {
+  display: grid;
+  gap: 4px;
+}
+
+.painel-categoria-texto {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: 14px;
+}
+
+.painel-categoria-nome {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.painel-categoria-valor {
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-partes > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.painel-partes .ponto {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+@media (max-width: 520px) {
+  .painel {
+    grid-template-columns: 1fr;
+  }
+
+  .painel-destaque {
+    font-size: 28px;
+  }
+}
+
 /* ---------- Faturas do cartão ---------- */
 
 .faturas {

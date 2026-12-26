@@ -202,6 +202,9 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
 
+                    b.Property<bool>("VeioDeRecorrencia")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CartaoId");
@@ -288,6 +291,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.Property<decimal>("Valor")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
+
+                    b.Property<bool>("VeioDeRecorrencia")
+                        .HasColumnType("boolean");
 
                     b.Property<DateOnly>("Vencimento")
                         .HasColumnType("date");

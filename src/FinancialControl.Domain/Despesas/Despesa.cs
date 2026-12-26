@@ -57,6 +57,12 @@ public class Despesa
     public bool EhOcorrencia => RecorrenciaId is not null;
 
     /// <summary>
+    /// Nasceu como ocorrência de uma recorrência (gasto fixo). Ao contrário de <see cref="RecorrenciaId"/>, não se
+    /// perde quando a recorrência é excluída e a despesa é desvinculada: continua contando como fixo no planejamento.
+    /// </summary>
+    public bool VeioDeRecorrencia { get; private set; }
+
+    /// <summary>
     /// Gera a ocorrência de <paramref name="recorrencia"/> no <paramref name="mes"/>, com vencimento na
     /// <paramref name="data"/> da ocorrência. Nasce pendente, como qualquer despesa.
     /// </summary>
@@ -68,6 +74,7 @@ public class Despesa
             data);
         despesa.RecorrenciaId = recorrencia.Id;
         despesa.MesOcorrencia = mes;
+        despesa.VeioDeRecorrencia = true;
         return despesa;
     }
 
@@ -84,9 +91,12 @@ public class Despesa
         RecorrenciaId = recorrencia.Id;
         MesOcorrencia = mes;
         AjustadaManualmente = false;
+        VeioDeRecorrencia = true;
     }
 
-    /// <summary>Tira o vínculo com a recorrência: a despesa vira um registro normal.</summary>
+    /// <summary>
+    /// Tira o vínculo com a recorrência: a despesa vira um registro normal. <see cref="VeioDeRecorrencia"/> fica.
+    /// </summary>
     public void Desvincular()
     {
         RecorrenciaId = null;
