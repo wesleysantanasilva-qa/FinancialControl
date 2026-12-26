@@ -32,7 +32,11 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
   - Configure o mesmo admin para a API e para os testes, de um destes jeitos:
     - user-secrets da API (os testes leem o mesmo `UserSecretsId`): `dotnet user-secrets set "Admin:Email" "<email>" --project src/FinancialControl.Web` e `dotnet user-secrets set "Admin:Senha" "<senha>" --project src/FinancialControl.Web`;
     - ou variáveis de ambiente `Admin__Email` e `Admin__Senha`, definidas tanto no terminal da API quanto no dos testes (é o que o CI faz).
-  - A API cria o admin ao subir. Se o e-mail já existir no banco, ela só garante o papel Admin e **não troca a senha**: com senha diferente da gravada, o login do admin falha (401). Nesse caso use outro e-mail ou a senha original.
+  - A API cria o admin ao subir. Se o e-mail já existir no banco, ela só garante o papel Admin e **não troca a senha**: com senha diferente da gravada, o login do admin falha (401). Nesse caso use outro e-mail, a senha original ou o comando abaixo.
+- Redefinir a senha do admin (**só banco LOCAL de desenvolvimento**): com o banco no ar e a API parada, `dotnet run --project src/FinancialControl.Web -- redefinir-senha-admin`.
+  - Usa as mesmas chaves `Admin:Email` e `Admin:Senha` (user-secrets ou `Admin__Email`/`Admin__Senha`). Troca a senha da conta pela de `Admin:Senha` (validada na regra do Identity), limpa o bloqueio e as tentativas erradas e garante o papel Admin. Se a conta não existir, cria como admin. Não sobe a API: termina com código 0 (sucesso) ou 1 (erro).
+  - Senha recusada: nada muda. A senha nunca aparece no log.
+  - Fora do ambiente Development, recusa e sai com erro sem tocar no banco. Nunca use contra banco de produção ou compartilhado.
 - Migration: `dotnet ef migrations add <Nome> --project src/FinancialControl.Infrastructure --startup-project src/FinancialControl.Web`
 
 ## Usar pelo celular na rede local
