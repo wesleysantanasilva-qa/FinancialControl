@@ -1,9 +1,5 @@
-using FinancialControl.Infrastructure;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
-using Testcontainers.PostgreSql;
+using static FinancialControl.Tests.BancoDeMigracao;
 
 namespace FinancialControl.Tests;
 
@@ -12,7 +8,7 @@ namespace FinancialControl.Tests;
 /// despesa e uma compra e passa pela migration. Os lançamentos existentes ficam avulsos (sem recorrência, não
 /// ajustados); a tabela nova começa vazia; o índice único impede duas ocorrências no mesmo mês; excluir a
 /// recorrência anula o vínculo das ocorrências. O Down apaga a tabela e as colunas novas sem perder lançamentos.
-/// Cada teste usa um banco descartável próprio.
+/// Cada teste usa um banco descartável próprio e lê e grava só por SQL (<see cref="BancoDeMigracao"/>).
 /// </summary>
 public class MigracaoRecorrenciasTests : IAsyncLifetime
 {
@@ -26,150 +22,138 @@ public class MigracaoRecorrenciasTests : IAsyncLifetime
     private static readonly Guid Recorrencia = new("9e5c1d4b-0000-4000-8000-0000000000e1");
     private const string Usuario = "usuario-migracao-recorrencias";
 
-    private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:18").Build();
+    private readonly BancoDeMigracao _banco = new();
 
-    public Task InitializeAsync() => _db.StartAsync();
+    public Task InitializeAsync() => _banco.InitializeAsync();
 
-    Task IAsyncLifetime.DisposeAsync() => _db.DisposeAsync().AsTask();
+    public Task DisposeAsync() => _banco.DisposeAsync();
 
-    private AppDbContext NovoContexto() =>
-        new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_db.GetConnectionString()).Options);
-
-    private async Task MigrarParaAsync(string versao)
-    {
-        await using var db = NovoContexto();
-        await db.GetService<IMigrator>().MigrateAsync(versao);
-    }
-
-    private async Task ExecutarAsync(string sql)
-    {
-        await using var conexao = new NpgsqlConnection(_db.GetConnectionString());
-        await conexao.OpenAsync();
-        await using var comando = new NpgsqlCommand(sql, conexao);
-        await comando.ExecuteNonQueryAsync();
-    }
-
-    private async Task<List<object?[]>> ConsultarAsync(string sql)
-    {
-        await using var conexao = new NpgsqlConnection(_db.GetConnectionString());
-        await conexao.OpenAsync();
-        await using var comando = new NpgsqlCommand(sql, conexao);
-        await using var leitor = await comando.ExecuteReaderAsync();
-        var linhas = new List<object?[]>();
-        while (await leitor.ReadAsync())
-        {
-            var linha = new object?[leitor.FieldCount];
-            for (var i = 0; i < leitor.FieldCount; i++) linha[i] = leitor.IsDBNull(i) ? null : leitor.GetValue(i);
-            linhas.Add(linha);
-        }
-        return linhas;
-    }
-
-    private async Task<bool> TabelaExisteAsync() =>
-        (bool)(await ConsultarAsync("SELECT to_regclass('\"Recorrencias\"') IS NOT NULL"))[0][0]!;
-
-    private async Task<bool> ColunaExisteAsync(string tabela, string coluna) =>
-        (await ConsultarAsync($"""
-            SELECT 1 FROM information_schema.columns WHERE table_name = '{tabela}' AND column_name = '{coluna}'
-            """)).Count == 1;
-
-    private Task<List<object?[]>> LancamentosAsync() => ConsultarAsync("""
+    private Task<List<object?[]>> LancamentosAsync() => _banco.ConsultarAsync("""
         SELECT 'D', "Id", "Descricao", "Valor" FROM "Despesas"
         UNION ALL SELECT 'C', "Id", "Descricao", "Valor" FROM "Compras"
         ORDER BY 1, 2
         """);
 
     /// <summary>Despesa de 1500,00 e compra de 40,00 (cartão 10/17) gravadas na versão anterior.</summary>
-    private Task InserirDaVersaoAnteriorAsync() => ExecutarAsync($"""
-        INSERT INTO "AspNetUsers" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail",
-            "EmailConfirmed", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnabled", "AccessFailedCount")
-        VALUES ('{Usuario}', 'recorrencias@exemplo.com', 'RECORRENCIAS@EXEMPLO.COM', 'recorrencias@exemplo.com',
-            'RECORRENCIAS@EXEMPLO.COM', TRUE, FALSE, FALSE, TRUE, 0);
+    private async Task InserirDaVersaoAnteriorAsync()
+    {
+        await _banco.InserirUsuarioAsync(Usuario);
+        await _banco.ExecutarAsync($"""
+            INSERT INTO "Cartoes" ("Id", "UsuarioId", "Nome", "NomeNormalizado", "DiaFechamento", "DiaVencimento", "Ativo")
+            VALUES ('{Cartao}', '{Usuario}', 'Cartão A', 'CARTÃO A', 10, 17, TRUE);
 
-        INSERT INTO "Cartoes" ("Id", "UsuarioId", "Nome", "NomeNormalizado", "DiaFechamento", "DiaVencimento", "Ativo")
-        VALUES ('{Cartao}', '{Usuario}', 'Cartão A', 'CARTÃO A', 10, 17, TRUE);
+            INSERT INTO "Despesas" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "Vencimento", "Status")
+            VALUES ('{Despesa}', '{Usuario}', 'Aluguel', '{Moradia}', 1500.00, '2026-12-10', 1);
 
-        INSERT INTO "Despesas" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "Vencimento", "Status",
-            "DataPagamento")
-        VALUES ('{Despesa}', '{Usuario}', 'Aluguel', '{Moradia}', 1500.00, '2026-12-10', 1, NULL);
+            INSERT INTO "Compras" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "DataCompra", "CartaoId")
+            VALUES ('{Compra}', '{Usuario}', 'Livro', '{Moradia}', 40.00, '2026-12-09', '{Cartao}');
 
-        INSERT INTO "Compras" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "DataCompra", "CartaoId",
-            "MesFaturaAjustado")
-        VALUES ('{Compra}', '{Usuario}', 'Livro', '{Moradia}', 40.00, '2026-12-09', '{Cartao}', NULL);
-
-        INSERT INTO "Parcelas" ("Id", "CompraId", "Numero", "Valor", "Vencimento", "Travada")
-        VALUES (gen_random_uuid(), '{Compra}', 1, 40.00, '2026-12-17', FALSE);
-        """);
+            INSERT INTO "Parcelas" ("Id", "CompraId", "Numero", "Valor", "Vencimento", "Travada")
+            VALUES (gen_random_uuid(), '{Compra}', 1, 40.00, '2026-12-17', FALSE);
+            """);
+    }
 
     /// <summary>Recorrência de despesa (dia 10, desde 10/01/2027) com a ocorrência de janeiro.</summary>
-    private Task InserirRecorrenciaAsync() => ExecutarAsync($"""
+    private Task InserirRecorrenciaAsync() => _banco.ExecutarAsync($"""
         INSERT INTO "Recorrencias" ("Id", "UsuarioId", "Tipo", "Descricao", "CategoriaId", "Valor", "DiaDoMes",
-            "Inicio", "Fim", "CartaoId")
-        VALUES ('{Recorrencia}', '{Usuario}', 1, 'Internet', '{Moradia}', 100.00, 10, '2027-01-10', NULL, NULL);
+            "Inicio", "Fim")
+        VALUES ('{Recorrencia}', '{Usuario}', 1, 'Internet', '{Moradia}', 100.00, 10, '2027-01-10', NULL);
 
         INSERT INTO "Despesas" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "Vencimento", "Status",
-            "DataPagamento", "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente")
-        VALUES (gen_random_uuid(), '{Usuario}', 'Internet', '{Moradia}', 100.00, '2027-01-10', 1, NULL,
+            "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente")
+        VALUES (gen_random_uuid(), '{Usuario}', 'Internet', '{Moradia}', 100.00, '2027-01-10', 1,
             '{Recorrencia}', '2027-01', FALSE);
         """);
 
     [Fact]
     public async Task Migration_cria_a_tabela_vazia_e_deixa_os_lancamentos_existentes_avulsos()
     {
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoAnterior);
         await InserirDaVersaoAnteriorAsync();
         var antes = await LancamentosAsync();
 
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
 
-        Assert.True(await TabelaExisteAsync());
-        Assert.Empty(await ConsultarAsync("""SELECT * FROM "Recorrencias" """));
+        Assert.True(await _banco.TabelaExisteAsync("Recorrencias"));
+        Assert.Equal(0L, await _banco.EscalarAsync("""SELECT COUNT(*) FROM "Recorrencias" """));
         Assert.Equal(antes, await LancamentosAsync());
-        Assert.Equal(new List<object?[]> { new object?[] { "D", null, null, false }, new object?[] { "C", null, null, false } },
-            await ConsultarAsync("""
+        Assert.Equal(Linhas(["D", null, null, false], ["C", null, null, false]), await _banco.ConsultarAsync("""
             SELECT 'D', "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente" FROM "Despesas"
             UNION ALL SELECT 'C', "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente" FROM "Compras"
             """));
     }
 
     [Fact]
-    public async Task Depois_da_migration_a_aplicacao_le_a_recorrencia_e_as_ocorrencias()
+    public async Task Migration_cria_as_colunas_de_ocorrencia_e_os_indices_unicos_por_recorrencia_e_mes()
     {
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
+
+        foreach (var tabela in new[] { "Despesas", "Compras" })
+        {
+            Assert.Equal(("uuid", true), await _banco.ColunaAsync(tabela, "RecorrenciaId"));
+            Assert.Equal(("character varying", true), await _banco.ColunaAsync(tabela, "MesOcorrencia"));
+            Assert.Equal(("boolean", false), await _banco.ColunaAsync(tabela, "AjustadaManualmente"));
+            Assert.True(await _banco.IndiceUnicoExisteAsync(tabela, "RecorrenciaId", "MesOcorrencia"));
+            Assert.True(await _banco.RestricaoExisteAsync(tabela, $"FK_{tabela}_Recorrencias_RecorrenciaId"));
+        }
+        Assert.Equal(("integer", false), await _banco.ColunaAsync("Recorrencias", "DiaDoMes"));
+        Assert.True(await _banco.RestricaoExisteAsync("Recorrencias", "CK_Recorrencias_DiaDoMes"));
+        Assert.True(await _banco.RestricaoExisteAsync("Recorrencias", "CK_Recorrencias_Fim"));
+        Assert.True(await _banco.RestricaoExisteAsync("Recorrencias", "CK_Recorrencias_Valor"));
+    }
+
+    [Fact]
+    public async Task Depois_da_migration_o_banco_guarda_a_recorrencia_e_liga_a_ocorrencia_a_ela()
+    {
+        await _banco.MigrarParaAsync(VersaoAnterior);
         await InserirDaVersaoAnteriorAsync();
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
+
         await InserirRecorrenciaAsync();
-        // A aplicação roda sempre no esquema mais novo: aplica as migrations seguintes (ReceitasFixas acrescentou
-        // colunas em Recorrencias; OrigemRecorrente, em Despesas e Compras) antes de ler pelo modelo atual.
-        await MigrarParaAsync("20261226203552_OrigemRecorrente");
 
-        await using var db = NovoContexto();
-        var recorrencia = await db.Recorrencias.SingleAsync();
-        var ocorrencia = await db.Despesas.SingleAsync(d => d.RecorrenciaId == Recorrencia);
-        var avulsa = await db.Despesas.SingleAsync(d => d.Id == Despesa);
-
-        Assert.Equal(("Internet", 100.00m, 10, new DateOnly(2027, 1, 10), (DateOnly?)null),
-            (recorrencia.Descricao, recorrencia.Valor, recorrencia.DiaDoMes, recorrencia.Inicio, recorrencia.Fim));
-        Assert.Equal(("2027-01", false), (ocorrencia.MesOcorrencia.ToString(), ocorrencia.AjustadaManualmente));
-        Assert.False(avulsa.EhOcorrencia);
+        Assert.Equal(Linhas(["Internet", 100.00m, 10, "2027-01-10", null]), await _banco.ConsultarAsync(
+            """SELECT "Descricao", "Valor", "DiaDoMes", "Inicio"::text, "Fim" FROM "Recorrencias" """));
+        Assert.Equal(
+            Linhas(["Aluguel", null, null, false], ["Internet", Recorrencia, "2027-01", false]),
+            await _banco.ConsultarAsync("""
+                SELECT "Descricao", "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente" FROM "Despesas"
+                ORDER BY "Descricao"
+                """));
     }
 
     [Fact]
     public async Task Segunda_ocorrencia_da_mesma_recorrencia_no_mesmo_mes_e_recusada_pelo_indice_unico()
     {
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoAnterior);
         await InserirDaVersaoAnteriorAsync();
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
         await InserirRecorrenciaAsync();
 
-        var erro = await Assert.ThrowsAsync<PostgresException>(() => ExecutarAsync($"""
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, await _banco.ErroAoExecutarAsync($"""
             INSERT INTO "Despesas" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "Vencimento", "Status",
-                "DataPagamento", "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente")
-            VALUES (gen_random_uuid(), '{Usuario}', 'Internet', '{Moradia}', 100.00, '2027-01-10', 1, NULL,
+                "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente")
+            VALUES (gen_random_uuid(), '{Usuario}', 'Internet', '{Moradia}', 100.00, '2027-01-10', 1,
                 '{Recorrencia}', '2027-01', FALSE);
             """));
+    }
 
-        Assert.Equal(PostgresErrorCodes.UniqueViolation, erro.SqlState);
+    [Fact]
+    public async Task Ocorrencias_da_mesma_recorrencia_em_meses_diferentes_sao_aceitas()
+    {
+        await _banco.MigrarParaAsync(VersaoAnterior);
+        await InserirDaVersaoAnteriorAsync();
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
+        await InserirRecorrenciaAsync();
+
+        await _banco.ExecutarAsync($"""
+            INSERT INTO "Despesas" ("Id", "UsuarioId", "Descricao", "CategoriaId", "Valor", "Vencimento", "Status",
+                "RecorrenciaId", "MesOcorrencia", "AjustadaManualmente")
+            VALUES (gen_random_uuid(), '{Usuario}', 'Internet', '{Moradia}', 100.00, '2027-02-10', 1,
+                '{Recorrencia}', '2027-02', FALSE);
+            """);
+
+        Assert.Equal(2L, await _banco.EscalarAsync(
+            $"""SELECT COUNT(*) FROM "Despesas" WHERE "RecorrenciaId" = '{Recorrencia}'"""));
     }
 
     [Theory]
@@ -179,62 +163,62 @@ public class MigracaoRecorrenciasTests : IAsyncLifetime
     [InlineData(10, "100.00", "'2027-01-09'")]
     public async Task Dia_valor_e_fim_invalidos_sao_recusados_pelo_banco(int dia, string valor, string fim)
     {
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
         await InserirDaVersaoAnteriorAsync();
 
-        var erro = await Assert.ThrowsAsync<PostgresException>(() => ExecutarAsync($"""
+        Assert.Equal(PostgresErrorCodes.CheckViolation, await _banco.ErroAoExecutarAsync($"""
             INSERT INTO "Recorrencias" ("Id", "UsuarioId", "Tipo", "Descricao", "CategoriaId", "Valor", "DiaDoMes",
-                "Inicio", "Fim", "CartaoId")
-            VALUES (gen_random_uuid(), '{Usuario}', 1, 'Internet', '{Moradia}', {valor}, {dia}, '2027-01-10', {fim}, NULL);
+                "Inicio", "Fim")
+            VALUES (gen_random_uuid(), '{Usuario}', 1, 'Internet', '{Moradia}', {valor}, {dia}, '2027-01-10', {fim});
             """));
-
-        Assert.Equal(PostgresErrorCodes.CheckViolation, erro.SqlState);
     }
 
     [Fact]
     public async Task Apagar_a_recorrencia_no_banco_anula_o_vinculo_e_mantem_a_ocorrencia()
     {
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoAnterior);
         await InserirDaVersaoAnteriorAsync();
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
         await InserirRecorrenciaAsync();
 
-        await ExecutarAsync($"""DELETE FROM "Recorrencias" WHERE "Id" = '{Recorrencia}'""");
+        await _banco.ExecutarAsync($"""DELETE FROM "Recorrencias" WHERE "Id" = '{Recorrencia}'""");
 
-        Assert.Equal(new List<object?[]> { new object?[] { "Internet", null } }, await ConsultarAsync(
+        Assert.Equal(Linhas(["Internet", null]), await _banco.ConsultarAsync(
             """SELECT "Descricao", "RecorrenciaId" FROM "Despesas" WHERE "Vencimento" = '2027-01-10'"""));
     }
 
     [Fact]
     public async Task Desfazer_a_migration_apaga_a_tabela_e_as_colunas_sem_perder_lancamentos()
     {
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoAnterior);
         await InserirDaVersaoAnteriorAsync();
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
         await InserirRecorrenciaAsync();
 
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoAnterior);
 
-        Assert.False(await TabelaExisteAsync());
-        Assert.False(await ColunaExisteAsync("Despesas", "RecorrenciaId"));
-        Assert.False(await ColunaExisteAsync("Despesas", "MesOcorrencia"));
-        Assert.False(await ColunaExisteAsync("Compras", "AjustadaManualmente"));
+        Assert.False(await _banco.TabelaExisteAsync("Recorrencias"));
+        foreach (var tabela in new[] { "Despesas", "Compras" })
+        {
+            Assert.False(await _banco.ColunaExisteAsync(tabela, "RecorrenciaId"));
+            Assert.False(await _banco.ColunaExisteAsync(tabela, "MesOcorrencia"));
+            Assert.False(await _banco.ColunaExisteAsync(tabela, "AjustadaManualmente"));
+        }
         // As ocorrências já geradas continuam como despesas normais.
-        Assert.Equal(new List<object?[]> { new object?[] { "Aluguel", 1500.00m }, new object?[] { "Internet", 100.00m } },
-            await ConsultarAsync(
-            """SELECT "Descricao", "Valor" FROM "Despesas" ORDER BY "Descricao" """));
-        Assert.Single(await ConsultarAsync("""SELECT 1 FROM "Compras" """));
+        Assert.Equal(Linhas(["Aluguel", 1500.00m], ["Internet", 100.00m]),
+            await _banco.ConsultarAsync("""SELECT "Descricao", "Valor" FROM "Despesas" ORDER BY "Descricao" """));
+        Assert.Equal(1L, await _banco.EscalarAsync("""SELECT COUNT(*) FROM "Compras" """));
     }
 
     [Fact]
     public async Task Subir_de_novo_depois_do_down_funciona()
     {
-        await MigrarParaAsync(VersaoAnterior);
-        await MigrarParaAsync(VersaoRecorrencias);
-        await MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoAnterior);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoAnterior);
 
-        await MigrarParaAsync(VersaoRecorrencias);
+        await _banco.MigrarParaAsync(VersaoRecorrencias);
 
-        Assert.True(await TabelaExisteAsync());
+        Assert.True(await _banco.TabelaExisteAsync("Recorrencias"));
     }
 }
