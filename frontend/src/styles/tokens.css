@@ -1,0 +1,83 @@
+/* Tokens do design visual. Importado uma única vez, em main.tsx. */
+
+:root {
+  --bg: #F3F7F6;
+  --surface: #FFFFFF;
+  --surface-2: #E8F0EE;
+  --ink: #0C1F1B;
+  --muted: #4C645E;
+  --line: #D3E1DD;
+  --field-border: #9FB8B1;
+  --field-bg: var(--surface);
+
+  --brand: #007D63;
+  --on-brand: #FFFFFF;
+
+  --pos: #00694F;
+  --pos-soft: #DDF5EC;
+  --neg: #B3261A;
+  --neg-soft: #FDE6E3;
+  --warn: #8A5300;
+  --warn-soft: #FFF0D1;
+
+  /* Iguais nos dois temas. */
+  --hero: #08382F;
+  --hero-ink: #EFFFFA;
+  --hero-muted: #A9D9CC;
+  --hero-accent: #4DF2BE;
+  --coral: #FF8A7E;
+  --amber: #FFC15E;
+  --focus: #FFB43A;
+
+  --raio-card: 20px;
+  --raio-saldo: 28px;
+  --raio-campo: 14px;
+  --raio-pilula: 999px;
+
+  --fonte-corpo: 'Plus Jakarta Sans', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --fonte-titulo: 'Sora', 'Plus Jakarta Sans', system-ui, sans-serif;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0A1311;
+    --surface: #111D1A;
+    --surface-2: #192924;
+    --ink: #EAF6F2;
+    --muted: #9DB5AE;
+    --line: #243732;
+    --field-border: #3A524B;
+    --field-bg: var(--bg);
+    --brand: #2FD6A3;
+    --on-brand: #04251D;
+    --pos: #4DDDAF;
+    --pos-soft: #12372D;
+    --neg: #FF8A7E;
+    --neg-soft: #3A1D1A;
+    --warn: #FFC15E;
+    --warn-soft: #3A2C0F;
+    color-scheme: dark;
+  }
+}
+
+[data-theme="dark"] {
+  --bg: #0A1311;
+  --surface: #111D1A;
+  --surface-2: #192924;
+  --ink: #EAF6F2;
+  --muted: #9DB5AE;
+  --line: #243732;
+  --field-border: #3A524B;
+  --field-bg: var(--bg);
+  --brand: #2FD6A3;
+  --on-brand: #04251D;
+  --pos: #4DDDAF;
+  --pos-soft: #12372D;
+  --neg: #FF8A7E;
+  --neg-soft: #3A1D1A;
+  --warn: #FFC15E;
+  --warn-soft: #3A2C0F;
+  color-scheme: dark;
+}

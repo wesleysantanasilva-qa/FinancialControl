@@ -65,55 +65,67 @@ export default function Categorias() {
   }
 
   return (
-    <section aria-labelledby="titulo-categorias">
-      <h2 id="titulo-categorias">Categorias</h2>
-
-      <form onSubmit={(e) => { e.preventDefault(); criar() }}>
-        <label>Nova categoria <input value={nome} onChange={(e) => setNome(e.target.value)} maxLength={100} /></label>{' '}
-        <label>Tipo{' '}
-          <select value={tipo} onChange={(e) => setTipo(e.target.value as Tipo)}>
-            <option value="Despesa">Despesa</option>
-            <option value="Receita">Receita</option>
-          </select>
-        </label>{' '}
-        <button type="submit">Adicionar</button>
-      </form>
+    <section aria-labelledby="titulo-categorias" className="tela">
+      <header className="tela-cabecalho">
+        <h2 id="titulo-categorias">Categorias</h2>
+      </header>
 
       {erro && <p role="alert">{erro}</p>}
 
-      {TIPOS.map(({ tipo: t, titulo }) => (
-        <section key={t} aria-labelledby={`titulo-${t}`}>
-          <h3 id={`titulo-${t}`}>{titulo}</h3>
-          <ul aria-label={titulo}>
-            {categorias.filter((c) => c.tipo === t).map((c) => (
-              <li key={c.id}>
-                {editando === c.id ? (
-                  <form onSubmit={(e) => { e.preventDefault(); renomear(c.id) }}>
-                    <label>Novo nome de {c.nome}{' '}
-                      <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} maxLength={100} autoFocus />
-                    </label>{' '}
-                    <button type="submit">Salvar</button>{' '}
-                    <button type="button" onClick={() => setEditando(null)}>Cancelar</button>
-                  </form>
-                ) : (
-                  <>
-                    <span>{c.nome}</span>
-                    {c.padrao ? (
-                      <small> (padrão)</small>
-                    ) : (
-                      <>
-                        {' '}
-                        <button type="button" aria-label={`Renomear ${c.nome}`} onClick={() => comecarRenomear(c)}>Renomear</button>{' '}
-                        <button type="button" aria-label={`Excluir ${c.nome}`} onClick={() => excluir(c.id)}>Excluir</button>
-                      </>
-                    )}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div className="grade">
+        <div className="card card-lista">
+          {TIPOS.map(({ tipo: t, titulo }) => (
+            <section key={t} aria-labelledby={`titulo-${t}`} className="grupo-lista">
+              <h3 id={`titulo-${t}`}>{titulo}</h3>
+              <div className="tabela">
+                <ul aria-label={titulo} className="lista lista-compacta">
+                  {categorias.filter((c) => c.tipo === t).map((c) => (
+                    <li key={c.id}>
+                      {editando === c.id ? (
+                        <form onSubmit={(e) => { e.preventDefault(); renomear(c.id) }}>
+                          <label>Novo nome de {c.nome}{' '}
+                            <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} maxLength={100} autoFocus />
+                          </label>{' '}
+                          <button type="submit">Salvar</button>{' '}
+                          <button type="button" onClick={() => setEditando(null)}>Cancelar</button>
+                        </form>
+                      ) : (
+                        <>
+                          <span className="item-info"><span className="item-titulo">{c.nome}</span></span>
+                          {c.padrao ? (
+                            <small className="badge"> (padrão)</small>
+                          ) : (
+                            <>
+                              {' '}
+                              <span className="item-acoes">
+                                <button type="button" aria-label={`Renomear ${c.nome}`} onClick={() => comecarRenomear(c)}>Renomear</button>{' '}
+                                <button type="button" aria-label={`Excluir ${c.nome}`} onClick={() => excluir(c.id)}>Excluir</button>
+                              </span>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          ))}
+        </div>
+
+        <div className="card card-form">
+          <form onSubmit={(e) => { e.preventDefault(); criar() }}>
+            <label>Nova categoria <input value={nome} onChange={(e) => setNome(e.target.value)} maxLength={100} /></label>{' '}
+            <label>Tipo{' '}
+              <select value={tipo} onChange={(e) => setTipo(e.target.value as Tipo)}>
+                <option value="Despesa">Despesa</option>
+                <option value="Receita">Receita</option>
+              </select>
+            </label>{' '}
+            <button type="submit">Adicionar</button>
+          </form>
+        </div>
+      </div>
     </section>
   )
 }
