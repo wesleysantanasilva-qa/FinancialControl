@@ -1,4 +1,5 @@
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Tests;
 
@@ -109,4 +110,47 @@ public class ReceitaTests
     [Fact]
     public void Descricao_e_aparada_ao_criar() =>
         Assert.Equal("Salário", Receita.Criar(Usuario, "  Salário  ", Categoria, 1000m, Data).Descricao);
+
+    // ---- Mês de referência ----
+
+    [Fact]
+    public void Sem_mes_de_referencia_a_receita_vale_pelo_mes_da_data()
+    {
+        var receita = Receita.Criar(Usuario, "Salário", Categoria, 5000m, new DateOnly(2027, 1, 31));
+
+        Assert.Null(receita.MesReferencia);
+        Assert.Equal(new MesDeReferencia(2027, 1), receita.MesEfetivo);
+    }
+
+    [Fact]
+    public void Receita_de_31_01_com_referencia_2027_02_vale_por_fevereiro()
+    {
+        var receita = Receita.Criar(Usuario, "Salário", Categoria, 5000m, new DateOnly(2027, 1, 31),
+            StatusReceita.Recebida, new MesDeReferencia(2027, 2));
+
+        Assert.Equal(new MesDeReferencia(2027, 2), receita.MesReferencia);
+        Assert.Equal(new MesDeReferencia(2027, 2), receita.MesEfetivo);
+        Assert.Equal(new DateOnly(2027, 1, 31), receita.Data);
+    }
+
+    [Fact]
+    public void Receita_de_31_12_com_referencia_2027_01_vale_por_janeiro_do_ano_seguinte()
+    {
+        var receita = Receita.Criar(Usuario, "Salário", Categoria, 5000m, new DateOnly(2026, 12, 31),
+            StatusReceita.Prevista, new MesDeReferencia(2027, 1));
+
+        Assert.Equal(new MesDeReferencia(2027, 1), receita.MesEfetivo);
+    }
+
+    [Fact]
+    public void Alterar_sem_mes_de_referencia_remove_a_referencia()
+    {
+        var receita = Receita.Criar(Usuario, "Salário", Categoria, 5000m, new DateOnly(2027, 1, 31),
+            StatusReceita.Recebida, new MesDeReferencia(2027, 2));
+
+        receita.Alterar("Salário", Categoria, 5000m, new DateOnly(2027, 1, 31), StatusReceita.Recebida);
+
+        Assert.Null(receita.MesReferencia);
+        Assert.Equal(new MesDeReferencia(2027, 1), receita.MesEfetivo);
+    }
 }

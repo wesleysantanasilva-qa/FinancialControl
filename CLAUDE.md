@@ -70,7 +70,7 @@ Regras financeiras ficam em Domain/Application, nunca na interface ou no banco.
 
 ## Regras de negócio fechadas
 
-- **Receitas:** Receita prevista = receita com status Prevista. Total de receitas do mês = previstas + recebidas. O comprometimento da renda usa o total de receitas do mês.
+- **Receitas:** Receitas entram pelo mês de referência, que por padrão é o mês da data (campo opcional, formato AAAA-MM; ex.: salário de fevereiro recebido em 31/01 tem referência 2027-02). Vale para o saldo (projetado e realizado) e para o filtro `?mes=` da lista. Receita prevista = receita com status Prevista. Total de receitas do mês = previstas + recebidas. O comprometimento da renda usa o total de receitas do mês.
 - **Saldo projetado** = total de receitas do mês (previstas + recebidas) − despesas de consumo − aportes.
 - **Saldo realizado** considera só o que foi recebido, pago ou aportado.
 - **Investimento** é cadastrado uma única vez, como aporte recorrente ligado a um objetivo. Aparece nos compromissos do mês, mas não nos gráficos de consumo. Ao marcar como feito, soma ao valor acumulado do objetivo.
