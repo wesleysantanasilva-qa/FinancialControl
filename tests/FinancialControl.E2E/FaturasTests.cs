@@ -189,6 +189,7 @@ public class FaturasTests : PageTest
 
         await Expect(Alerta).ToHaveTextAsync(
             "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
-            "ou desfaça o pagamento dessa fatura antes.");
+            "ou desfaça o pagamento dessa fatura antes. " +
+            $"A próxima fatura em aberto vence em {Data(MesQueVem.AddMonths(1))}.");
     }
 }

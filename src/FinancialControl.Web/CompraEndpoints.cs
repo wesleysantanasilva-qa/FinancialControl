@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using FinancialControl.Application.Compras;
 using FinancialControl.Application.Recorrencias;
 using FinancialControl.Domain.Compras;
@@ -101,7 +101,7 @@ public static class CompraEndpoints
             var r = await servico.CriarAsync(UsuarioId(user), req.ParaDados(), req.ParaRepeticao(), hoje, ct);
             return r.Sucesso
                 ? Results.Created($"/compras/{r.Compra!.Id}", CompraDto.De(r.Compra))
-                : r.Repeticao is { } falha ? RepeticaoEndpoints.Erro(falha, "dataCompra") : Erro(r.Erro!.Value);
+                : r.Repeticao is { } falha ? RepeticaoEndpoints.Erro(falha, "dataCompra") : Erro(r);
         });
 
         grupo.MapPut("/{id:guid}", async (Guid id, CompraRequest req, HttpContext http, ClaimsPrincipal user,
@@ -110,7 +110,7 @@ public static class CompraEndpoints
             if (relogio.HojeDe(http) is not { } hoje) return FusoInvalido();
             if (req.ParaRepeticao().TemAlgumCampo) return RepeticaoEndpoints.SoNoPost();
             var r = await servico.EditarAsync(id, UsuarioId(user), req.ParaDados(), hoje, ct);
-            return r.Sucesso ? Results.Ok(CompraDto.De(r.Compra!)) : Erro(r.Erro!.Value);
+            return r.Sucesso ? Results.Ok(CompraDto.De(r.Compra!)) : Erro(r);
         });
 
         // Ajuste manual do valor de uma parcela; devolve a compra com todas as parcelas.
@@ -132,6 +132,17 @@ public static class CompraEndpoints
 
     private static IResult FusoInvalido() =>
         Results.Problem($"Fuso horário inválido no cabeçalho {RelogioDoUsuario.Cabecalho}.", statusCode: 400);
+
+    /// <summary>Erro do resultado; na fatura paga, a mensagem traz o vencimento da próxima fatura em aberto.</summary>
+    private static IResult Erro(ResultadoCompra r) =>
+        r.Erro == ErroCompra.ParcelaEmFaturaPaga && r.ProximaFaturaEmAberto is { } proxima
+            ? Results.Problem(FaturaPaga(proxima), statusCode: 409)
+            : Erro(r.Erro!.Value);
+
+    public static string FaturaPaga(DateOnly proximaFaturaEmAberto) =>
+        "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
+        "ou desfaça o pagamento dessa fatura antes. A próxima fatura em aberto vence em " +
+        $"{proximaFaturaEmAberto.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}.";
 
     private static IResult Erro(ErroCompra erro) => erro switch
     {
