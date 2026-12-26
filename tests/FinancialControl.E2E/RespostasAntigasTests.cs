@@ -181,6 +181,36 @@ public class RespostasAntigasTests : PageTest
         SemErrosNoConsole();
     }
 
+    /// <summary>
+    /// Faz a listagem falhar: "500" responde erro do servidor; "rede" aborta a requisição (falha de rede).
+    /// O console não é conferido aqui: o próprio navegador registra a resposta 500 ou a falha de rede.
+    /// </summary>
+    private Task FalharListagemAsync(Regex rota, string falha) => Page.RouteAsync(rota, r => falha == "500"
+        ? r.FulfillAsync(new() { Status = 500, ContentType = "application/problem+json", Body = """{"status":500}""" })
+        : r.AbortAsync("failed"));
+
+    [Theory]
+    [InlineData("500")]
+    [InlineData("rede")]
+    public async Task Despesas_falha_ao_listar_mostra_aviso_e_recarga_bem_sucedida_o_remove(string falha)
+    {
+        await AbrirDespesasAsync();
+        var marco = ListaDoMes("despesas", "2031-03");
+        await FalharListagemAsync(marco, falha);
+
+        await FiltroDeDespesas.FillAsync("2031-03");
+        await Expect(Alerta).ToHaveTextAsync("Não foi possível carregar as despesas");
+        await Expect(CardDaLista).ToHaveAttributeAsync("aria-busy", "false");
+
+        // A API volta: salvar recarrega a lista com sucesso e o aviso some.
+        await Page.UnrouteAsync(marco);
+        await PreencherDespesaAsync("Luz de março", "10,00", "2031-03-10");
+        await Botao("Adicionar despesa").ClickAsync();
+        await Expect(Item(ListaDeDespesas, "Luz de março")).ToContainTextAsync("R$ 10,00");
+        await Expect(Lista(ListaDeDespesas).GetByRole(AriaRole.Listitem)).ToHaveCountAsync(1);
+        await Expect(Alerta).ToHaveCountAsync(0);
+    }
+
     // ---------------- Compras no cartão ----------------
 
     private const string ListaDeCompras = "Lista de compras";
@@ -298,6 +328,30 @@ public class RespostasAntigasTests : PageTest
         await Expect(CardDaLista).ToHaveAttributeAsync("aria-busy", "false");
         await Expect(Alerta).ToHaveCountAsync(0);
         SemErrosNoConsole();
+    }
+
+    [Theory]
+    [InlineData("500")]
+    [InlineData("rede")]
+    public async Task Compras_falha_ao_listar_mostra_aviso_e_recarga_bem_sucedida_o_remove(string falha)
+    {
+        await CartaoAsync();
+        await AbrirComprasAsync();
+        var marco = ListaDoMes("compras", "2031-03");
+        await FalharListagemAsync(marco, falha);
+
+        await FiltroDeCompras.FillAsync("2031-03");
+        await Expect(Alerta).ToHaveTextAsync("Não foi possível carregar as compras");
+        await Expect(CardDaLista).ToHaveAttributeAsync("aria-busy", "false");
+
+        // A API volta: salvar recarrega a lista com sucesso e o aviso some.
+        await Page.UnrouteAsync(marco);
+        await PreencherCompraAsync("Padaria de março", "10,00", "2031-03");
+        await Botao("Adicionar compra").ClickAsync();
+        await Expect(Item(ListaDeCompras, "Padaria de março")).ToContainTextAsync("R$ 10,00");
+        await Expect(Item(ListaDeCompras, "Padaria de março")).ToContainTextAsync("fatura vence 17/03/2031");
+        await Expect(Lista(ListaDeCompras).GetByRole(AriaRole.Listitem)).ToHaveCountAsync(1);
+        await Expect(Alerta).ToHaveCountAsync(0);
     }
 
     // ---------------- Receitas (já descartava respostas antigas; passou a usar o mesmo hook) ----------------
