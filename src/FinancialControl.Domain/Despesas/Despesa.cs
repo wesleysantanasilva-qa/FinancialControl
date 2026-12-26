@@ -1,4 +1,6 @@
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
+using FinancialControl.Domain.Saldos;
 
 namespace FinancialControl.Domain.Despesas;
 
@@ -43,6 +45,40 @@ public class Despesa
     /// <summary>Preenchida só quando a despesa está paga.</summary>
     public DateOnly? DataPagamento { get; private set; }
 
+    /// <summary>Recorrência que gerou a despesa (ocorrência); nulo numa despesa avulsa.</summary>
+    public Guid? RecorrenciaId { get; private set; }
+
+    /// <summary>Mês da ocorrência na recorrência (um por mês); nulo numa despesa avulsa.</summary>
+    public MesDeReferencia? MesOcorrencia { get; private set; }
+
+    /// <summary>Ocorrência editada pelo usuário: é preservada quando a recorrência é editada.</summary>
+    public bool AjustadaManualmente { get; private set; }
+
+    public bool EhOcorrencia => RecorrenciaId is not null;
+
+    /// <summary>
+    /// Gera a ocorrência de <paramref name="recorrencia"/> no <paramref name="mes"/>, com vencimento na
+    /// <paramref name="data"/> da ocorrência. Nasce pendente, como qualquer despesa.
+    /// </summary>
+    public static Despesa CriarOcorrencia(Recorrencia recorrencia, MesDeReferencia mes, DateOnly data)
+    {
+        if (recorrencia.Tipo != TipoRecorrencia.Despesa)
+            throw new InvalidOperationException("Só recorrência de despesa gera despesas.");
+        var despesa = Criar(recorrencia.UsuarioId, recorrencia.Descricao, recorrencia.CategoriaId, recorrencia.Valor,
+            data);
+        despesa.RecorrenciaId = recorrencia.Id;
+        despesa.MesOcorrencia = mes;
+        return despesa;
+    }
+
+    /// <summary>Tira o vínculo com a recorrência: a despesa vira um registro normal.</summary>
+    public void Desvincular()
+    {
+        RecorrenciaId = null;
+        MesOcorrencia = null;
+        AjustadaManualmente = false;
+    }
+
     /// <summary>Cria a despesa, sempre como pendente.</summary>
     public static Despesa Criar(string usuarioId, string descricao, Guid categoriaId, decimal valor, DateOnly vencimento)
     {
@@ -53,7 +89,10 @@ public class Despesa
         return despesa;
     }
 
-    /// <summary>Altera os dados da despesa. O status e a data do pagamento não mudam.</summary>
+    /// <summary>
+    /// Altera os dados da despesa. O status e a data do pagamento não mudam.
+    /// Numa ocorrência de recorrência, mudar algum campo a marca como ajustada manualmente.
+    /// </summary>
     public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly vencimento)
     {
         if (!DescricaoValida(descricao))
@@ -62,6 +101,10 @@ public class Despesa
             throw new ArgumentException("A descrição da despesa é longa demais.", nameof(descricao));
         if (categoriaId == Guid.Empty) throw new ArgumentException("A categoria é obrigatória.", nameof(categoriaId));
         if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
+
+        var mudou = Descricao != descricao.Trim() || CategoriaId != categoriaId || Valor != valor
+            || Vencimento != vencimento;
+        if (EhOcorrencia && mudou) AjustadaManualmente = true;
 
         Descricao = descricao.Trim();
         CategoriaId = categoriaId;

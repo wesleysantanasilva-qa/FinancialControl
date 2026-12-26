@@ -68,6 +68,9 @@ public static class CartaoEndpoints
         ErroCartao.NomeRepetido => Results.Problem("Já existe um cartão com esse nome.", statusCode: 409),
         ErroCartao.TemCompras => Results.Problem(
             "Este cartão tem compras e não pode ser excluído. Você pode inativá-lo.", statusCode: 409),
+        ErroCartao.TemRecorrencias => Results.Problem(
+            "Este cartão tem recorrências e não pode ser excluído. Exclua as recorrências ou inative o cartão.",
+            statusCode: 409),
         _ => Results.Problem(statusCode: 500),
     };
 }

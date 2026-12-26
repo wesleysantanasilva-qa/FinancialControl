@@ -111,6 +111,8 @@ public class MigracaoParcelasTests : IAsyncLifetime
         await MigrarParaAsync(VersaoParcelas);
 
         await using var db = NovoContexto();
+        // O modelo atual da aplicação só lê o banco na última versão (migrations seguintes adicionam colunas).
+        await db.Database.MigrateAsync();
         var compras = await db.Compras.Include(c => c.Parcelas).OrderBy(c => c.Id).ToListAsync();
 
         Assert.Equal([CompraNormal, CompraAjustada, CompraCentavos], compras.Select(c => c.Id));

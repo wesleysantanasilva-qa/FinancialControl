@@ -36,6 +36,8 @@ public class CartaoServiceTests
             Consultados.Add(cartaoId);
             return Task.FromResult(temCompras);
         }
+
+        public Task<bool> TemRecorrenciasAsync(Guid cartaoId, CancellationToken ct = default) => Task.FromResult(false);
     }
 
     [Fact]

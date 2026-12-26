@@ -22,6 +22,9 @@ public interface ICartaoRepositorio
 public interface IUsoDeCartao
 {
     Task<bool> TemComprasAsync(Guid cartaoId, CancellationToken ct = default);
+
+    /// <summary>Alguma recorrência (compra recorrente) usa o cartão?</summary>
+    Task<bool> TemRecorrenciasAsync(Guid cartaoId, CancellationToken ct = default);
 }
 
 public enum ErroCartao
@@ -33,6 +36,7 @@ public enum ErroCartao
     DiaVencimentoInvalido,
     NomeRepetido,
     TemCompras,
+    TemRecorrencias,
 }
 
 public sealed record ResultadoCartao(Cartao? Cartao, ErroCartao? Erro)
@@ -89,6 +93,7 @@ public class CartaoService(ICartaoRepositorio repositorio, IUsoDeCartao uso)
         var cartao = await repositorio.ObterAsync(id, usuarioId, ct);
         if (cartao is null) return ResultadoCartao.Falha(ErroCartao.NaoEncontrado);
         if (await uso.TemComprasAsync(id, ct)) return ResultadoCartao.Falha(ErroCartao.TemCompras);
+        if (await uso.TemRecorrenciasAsync(id, ct)) return ResultadoCartao.Falha(ErroCartao.TemRecorrencias);
 
         repositorio.Remover(cartao);
         await repositorio.SalvarAsync(ct);

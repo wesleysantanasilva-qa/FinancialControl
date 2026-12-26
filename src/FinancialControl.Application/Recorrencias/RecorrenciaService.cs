@@ -1,0 +1,325 @@
+using FinancialControl.Application.Cartoes;
+using FinancialControl.Application.Categorias;
+using FinancialControl.Application.Faturas;
+using FinancialControl.Domain.Cartoes;
+using FinancialControl.Domain.Categorias;
+using FinancialControl.Domain.Compras;
+using FinancialControl.Domain.Despesas;
+using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
+using FinancialControl.Domain.Saldos;
+
+namespace FinancialControl.Application.Recorrencias;
+
+public interface IRecorrenciaRepositorio
+{
+    /// <summary>Recorrências do usuário, em ordem de descrição.</summary>
+    Task<List<Recorrencia>> ListarAsync(string usuarioId, CancellationToken ct = default);
+
+    /// <summary>Uma recorrência do usuário; nulo se não existir ou for de outro usuário.</summary>
+    Task<Recorrencia?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default);
+
+    /// <summary>Despesas geradas pela recorrência (ocorrências ainda vinculadas).</summary>
+    Task<List<Despesa>> DespesasDaAsync(Guid recorrenciaId, CancellationToken ct = default);
+
+    /// <summary>Compras geradas pela recorrência (ocorrências ainda vinculadas), com as parcelas.</summary>
+    Task<List<Compra>> ComprasDaAsync(Guid recorrenciaId, CancellationToken ct = default);
+
+    /// <summary>Meses que já têm ocorrência, por recorrência do usuário (despesas e compras).</summary>
+    Task<Dictionary<Guid, HashSet<MesDeReferencia>>> MesesGeradosAsync(string usuarioId, CancellationToken ct = default);
+
+    void Adicionar(Recorrencia recorrencia);
+    void Remover(Recorrencia recorrencia);
+    void AdicionarOcorrencia(Despesa despesa);
+    void AdicionarOcorrencia(Compra compra);
+    void RemoverOcorrencia(Despesa despesa);
+    void RemoverOcorrencia(Compra compra);
+
+    /// <summary>
+    /// Salva. Falso se outra requisição gravou ao mesmo tempo a ocorrência de um mesmo mês (índice único
+    /// recorrência + mês); nesse caso as inclusões pendentes são descartadas e nada é gravado.
+    /// </summary>
+    Task<bool> SalvarAsync(CancellationToken ct = default);
+}
+
+public enum ErroRecorrencia
+{
+    NaoEncontrada,
+    TipoObrigatorio,
+    TipoInvalido,
+
+    /// <summary>Receita fixa fica para a US11 parte 2.</summary>
+    TipoNaoDisponivel,
+    TipoNaoPodeMudar,
+    DescricaoVazia,
+    DescricaoLonga,
+    CategoriaObrigatoria,
+    CategoriaInvalida,
+    ValorObrigatorio,
+    ValorNaoPositivo,
+    ValorComMaisDeDuasCasas,
+    ValorAcimaDoMaximo,
+    DiaObrigatorio,
+    DiaInvalido,
+    InicioObrigatorio,
+    InicioAnteriorAoMesAtual,
+    InicioNaoPodeMudar,
+    FimAntesDoInicio,
+    CartaoObrigatorio,
+    CartaoInvalido,
+    CartaoInativo,
+
+    /// <summary>Outra requisição gerou ocorrências da mesma recorrência ao mesmo tempo.</summary>
+    Conflito,
+}
+
+/// <summary>
+/// Dados enviados ao criar ou editar uma recorrência. <see cref="Tipo"/> é "Despesa" ou "CompraCartao".
+/// <see cref="CartaoId"/> só vale para compra no cartão (é ignorado na despesa fixa).
+/// </summary>
+public sealed record DadosRecorrencia(string? Tipo, string? Descricao, Guid? CategoriaId, decimal? Valor, int? DiaDoMes,
+    DateOnly? Inicio, DateOnly? Fim, Guid? CartaoId);
+
+/// <param name="MesesPulados">
+/// Meses (AAAA-MM da ocorrência) de compras recorrentes que não foram geradas porque cairiam numa fatura já paga.
+/// </param>
+public sealed record ResultadoRecorrencia(Recorrencia? Recorrencia, ErroRecorrencia? Erro,
+    IReadOnlyList<MesDeReferencia> MesesPulados)
+{
+    public bool Sucesso => Erro is null;
+    public static ResultadoRecorrencia Ok(Recorrencia? r = null, IReadOnlyList<MesDeReferencia>? pulados = null) =>
+        new(r, null, pulados ?? []);
+    public static ResultadoRecorrencia Falha(ErroRecorrencia erro) => new(null, erro, []);
+}
+
+/// <summary>
+/// Recorrências: o modelo e a geração das ocorrências (despesas ou compras de 1 parcela reais, ligadas a ela).
+/// </summary>
+/// <remarks>
+/// Geração: as ocorrências existem do mês do início até o mês atual + <see cref="Recorrencia.MesesDaJanela"/>
+/// (inclusive). Na criação, a partir do início (que não é anterior ao mês atual). Na edição e na garantia sob
+/// demanda, só ocorrências com data DEPOIS de hoje: um mês que ficou sem ocorrência (futura removida pela edição
+/// com um dia que já passou, cartão inativo, fatura paga) não é preenchido com data de hoje ou do passado.
+/// Compra recorrente com cartão inativo não
+/// gera; ocorrência que cairia numa fatura já paga é pulada.
+/// </remarks>
+public class RecorrenciaService(IRecorrenciaRepositorio repositorio, ICategoriaRepositorio categorias,
+    ICartaoRepositorio cartoes, IPagamentoFaturaRepositorio pagamentosDeFatura)
+{
+    public Task<List<Recorrencia>> ListarAsync(string usuarioId, CancellationToken ct = default) =>
+        repositorio.ListarAsync(usuarioId, ct);
+
+    public Task<Recorrencia?> ObterAsync(Guid id, string usuarioId, CancellationToken ct = default) =>
+        repositorio.ObterAsync(id, usuarioId, ct);
+
+    /// <summary>Cria a recorrência e gera as ocorrências da janela. <paramref name="hoje"/> é a data local do usuário.</summary>
+    public async Task<ResultadoRecorrencia> CriarAsync(string usuarioId, DadosRecorrencia dados, DateOnly hoje,
+        CancellationToken ct = default)
+    {
+        var v = await ValidarAsync(usuarioId, dados, hoje, atual: null, ct);
+        if (v.Erro is { } erro) return ResultadoRecorrencia.Falha(erro);
+
+        var recorrencia = Recorrencia.Criar(usuarioId, v.Tipo, dados.Descricao!, dados.CategoriaId!.Value,
+            dados.Valor!.Value, dados.DiaDoMes!.Value, dados.Inicio!.Value, dados.Fim, v.Cartao?.Id);
+        repositorio.Adicionar(recorrencia);
+        var geracao = await GerarAsync(recorrencia, new HashSet<MesDeReferencia>(), hoje, v.Cartao, ct);
+        if (!await repositorio.SalvarAsync(ct)) return ResultadoRecorrencia.Falha(ErroRecorrencia.Conflito);
+        return ResultadoRecorrencia.Ok(recorrencia, geracao.Pulados);
+    }
+
+    /// <summary>
+    /// Edita a recorrência. Tipo e início não mudam. As ocorrências FUTURAS (data depois de
+    /// <paramref name="hoje"/>) são removidas e geradas de novo com os dados novos, menos as ajustadas à mão,
+    /// as de fatura paga (parcela travada) e as despesas já pagas. As de hoje e do passado não mudam.
+    /// </summary>
+    public async Task<ResultadoRecorrencia> EditarAsync(Guid id, string usuarioId, DadosRecorrencia dados,
+        DateOnly hoje, CancellationToken ct = default)
+    {
+        var recorrencia = await repositorio.ObterAsync(id, usuarioId, ct);
+        if (recorrencia is null) return ResultadoRecorrencia.Falha(ErroRecorrencia.NaoEncontrada);
+
+        var v = await ValidarAsync(usuarioId, dados, hoje, atual: recorrencia, ct);
+        if (v.Erro is { } erro) return ResultadoRecorrencia.Falha(erro);
+
+        recorrencia.Alterar(dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value, dados.DiaDoMes!.Value,
+            dados.Fim, v.Cartao?.Id);
+
+        var mantidos = new HashSet<MesDeReferencia>();
+        foreach (var despesa in await repositorio.DespesasDaAsync(recorrencia.Id, ct))
+        {
+            if (despesa.Vencimento > hoje && !despesa.AjustadaManualmente && !Preservada(despesa))
+                repositorio.RemoverOcorrencia(despesa);
+            else if (despesa.MesOcorrencia is { } mes) mantidos.Add(mes);
+        }
+        foreach (var compra in await repositorio.ComprasDaAsync(recorrencia.Id, ct))
+        {
+            if (compra.DataCompra > hoje && !compra.AjustadaManualmente && !compra.TemParcelaTravada)
+                repositorio.RemoverOcorrencia(compra);
+            else if (compra.MesOcorrencia is { } mes) mantidos.Add(mes);
+        }
+
+        // Se o novo dia já passou neste mês, a futura removida não é substituída: a próxima é a do mês seguinte.
+        var geracao = await GerarAsync(recorrencia, mantidos, hoje, v.Cartao, ct, somenteDepoisDeHoje: true);
+        if (!await repositorio.SalvarAsync(ct)) return ResultadoRecorrencia.Falha(ErroRecorrencia.Conflito);
+        return ResultadoRecorrencia.Ok(recorrencia, geracao.Pulados);
+    }
+
+    /// <summary>
+    /// Exclui a recorrência. Remove as ocorrências FUTURAS (data depois de <paramref name="hoje"/>), inclusive as
+    /// ajustadas à mão, menos as de fatura paga e as despesas já pagas; as demais (hoje e passado) ficam como
+    /// lançamentos normais, sem vínculo.
+    /// </summary>
+    public async Task<ResultadoRecorrencia> ExcluirAsync(Guid id, string usuarioId, DateOnly hoje,
+        CancellationToken ct = default)
+    {
+        var recorrencia = await repositorio.ObterAsync(id, usuarioId, ct);
+        if (recorrencia is null) return ResultadoRecorrencia.Falha(ErroRecorrencia.NaoEncontrada);
+
+        foreach (var despesa in await repositorio.DespesasDaAsync(recorrencia.Id, ct))
+        {
+            if (despesa.Vencimento > hoje && !Preservada(despesa)) repositorio.RemoverOcorrencia(despesa);
+            else despesa.Desvincular();
+        }
+        foreach (var compra in await repositorio.ComprasDaAsync(recorrencia.Id, ct))
+        {
+            if (compra.DataCompra > hoje && !compra.TemParcelaTravada) repositorio.RemoverOcorrencia(compra);
+            else compra.Desvincular();
+        }
+
+        repositorio.Remover(recorrencia);
+        await repositorio.SalvarAsync(ct);
+        return ResultadoRecorrencia.Ok();
+    }
+
+    /// <summary>
+    /// Garante (de forma idempotente) as ocorrências de todas as recorrências do usuário até o fim da janela
+    /// (mês de <paramref name="hoje"/> + 24). Uma colisão com outra requisição concorrente é ignorada: a outra já
+    /// gravou as mesmas ocorrências. Devolve quantas ocorrências foram criadas.
+    /// </summary>
+    public async Task<int> GarantirOcorrenciasAsync(string usuarioId, DateOnly hoje, CancellationToken ct = default)
+    {
+        var recorrencias = await repositorio.ListarAsync(usuarioId, ct);
+        if (recorrencias.Count == 0) return 0;
+
+        var gerados = await repositorio.MesesGeradosAsync(usuarioId, ct);
+        var doUsuario = recorrencias.Any(r => r.Tipo == TipoRecorrencia.CompraCartao)
+            ? await cartoes.ListarAsync(usuarioId, somenteAtivos: false, ct)
+            : [];
+
+        var criadas = 0;
+        foreach (var recorrencia in recorrencias)
+        {
+            var cartao = doUsuario.FirstOrDefault(c => c.Id == recorrencia.CartaoId);
+            var existentes = gerados.GetValueOrDefault(recorrencia.Id) ?? [];
+            criadas += (await GerarAsync(recorrencia, existentes, hoje, cartao, ct, somenteDepoisDeHoje: true)).Criadas;
+        }
+
+        if (criadas == 0) return 0;
+        return await repositorio.SalvarAsync(ct) ? criadas : 0;
+    }
+
+    /// <summary>Despesa paga não é apagada nem regerada pela recorrência: seria perder o pagamento.</summary>
+    private static bool Preservada(Despesa despesa) => despesa.Status == StatusDespesa.Paga;
+
+    private sealed record Geracao(int Criadas, List<MesDeReferencia> Pulados);
+
+    /// <summary>
+    /// Gera as ocorrências que faltam do mês atual até o fim da janela, fora dos meses <paramref name="existentes"/>.
+    /// </summary>
+    /// <param name="somenteDepoisDeHoje">
+    /// Edição e garantia sob demanda: não gera ocorrência com data de hoje ou anterior. Na criação (falso), gera
+    /// desde o início, inclusive as deste mês que já passaram.
+    /// </param>
+    private async Task<Geracao> GerarAsync(Recorrencia recorrencia, ISet<MesDeReferencia> existentes, DateOnly hoje,
+        Cartao? cartao, CancellationToken ct, bool somenteDepoisDeHoje = false)
+    {
+        var pulados = new List<MesDeReferencia>();
+        var criadas = 0;
+        if (recorrencia.Tipo == TipoRecorrencia.CompraCartao && cartao is not { Ativo: true }) return new(0, pulados);
+
+        HashSet<MesDeReferencia>? pagos = null;
+        foreach (var (mes, data) in recorrencia.Ocorrencias(MesDeReferencia.De(hoje), Recorrencia.LimiteDaJanela(hoje)))
+        {
+            if (existentes.Contains(mes)) continue;
+            if (somenteDepoisDeHoje && data <= hoje) continue;
+            switch (recorrencia.Tipo)
+            {
+                case TipoRecorrencia.Despesa:
+                    repositorio.AdicionarOcorrencia(Despesa.CriarOcorrencia(recorrencia, mes, data));
+                    criadas++;
+                    break;
+                case TipoRecorrencia.CompraCartao:
+                    var compra = Compra.CriarOcorrencia(recorrencia, mes, data, cartao!);
+                    pagos ??= (await pagamentosDeFatura.MesesPagosAsync(cartao!.Id, ct)).ToHashSet();
+                    if (compra.Parcelas.Any(p => pagos.Contains(p.MesFatura)))
+                    {
+                        pulados.Add(mes);
+                        continue;
+                    }
+                    repositorio.AdicionarOcorrencia(compra);
+                    criadas++;
+                    break;
+            }
+        }
+        return new(criadas, pulados);
+    }
+
+    private sealed record Validacao(ErroRecorrencia? Erro, TipoRecorrencia Tipo = default, Cartao? Cartao = null);
+
+    public static bool TentarLerTipo(string? texto, out TipoRecorrencia tipo)
+    {
+        tipo = default;
+        var t = texto?.Trim();
+        if (string.IsNullOrEmpty(t) || int.TryParse(t, out _)) return false;
+        return Enum.TryParse(t, ignoreCase: true, out tipo) && Enum.IsDefined(tipo);
+    }
+
+    /// <param name="atual">A recorrência sendo editada; nulo na criação.</param>
+    private async Task<Validacao> ValidarAsync(string usuarioId, DadosRecorrencia dados, DateOnly hoje,
+        Recorrencia? atual, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(dados.Tipo)) return new(ErroRecorrencia.TipoObrigatorio);
+        if (!TentarLerTipo(dados.Tipo, out var tipo)) return new(ErroRecorrencia.TipoInvalido);
+        if (atual is not null && tipo != atual.Tipo) return new(ErroRecorrencia.TipoNaoPodeMudar);
+        if (tipo == TipoRecorrencia.Receita) return new(ErroRecorrencia.TipoNaoDisponivel);
+
+        if (!Recorrencia.DescricaoValida(dados.Descricao)) return new(ErroRecorrencia.DescricaoVazia);
+        if (!Recorrencia.DescricaoCabe(dados.Descricao!)) return new(ErroRecorrencia.DescricaoLonga);
+        if (dados.CategoriaId is not { } categoriaId || categoriaId == Guid.Empty)
+            return new(ErroRecorrencia.CategoriaObrigatoria);
+        if (dados.Valor is not { } valor) return new(ErroRecorrencia.ValorObrigatorio);
+        switch (Recorrencia.ValidarValor(valor))
+        {
+            case ErroValor.NaoPositivo: return new(ErroRecorrencia.ValorNaoPositivo);
+            case ErroValor.MaisDeDuasCasas: return new(ErroRecorrencia.ValorComMaisDeDuasCasas);
+            case ErroValor.AcimaDoMaximo: return new(ErroRecorrencia.ValorAcimaDoMaximo);
+        }
+        if (dados.DiaDoMes is not { } dia) return new(ErroRecorrencia.DiaObrigatorio);
+        if (!Recorrencia.DiaValido(dia)) return new(ErroRecorrencia.DiaInvalido);
+
+        if (dados.Inicio is not { } inicio) return new(ErroRecorrencia.InicioObrigatorio);
+        if (atual is not null)
+        {
+            if (inicio != atual.Inicio) return new(ErroRecorrencia.InicioNaoPodeMudar);
+        }
+        else if (!Recorrencia.InicioValido(inicio, hoje)) return new(ErroRecorrencia.InicioAnteriorAoMesAtual);
+        if (!Recorrencia.FimValido(inicio, dados.Fim)) return new(ErroRecorrencia.FimAntesDoInicio);
+
+        Cartao? cartao = null;
+        if (tipo == TipoRecorrencia.CompraCartao)
+        {
+            if (dados.CartaoId is not { } cartaoId || cartaoId == Guid.Empty)
+                return new(ErroRecorrencia.CartaoObrigatorio);
+            // Cartão de outro usuário é tratado como inexistente.
+            cartao = await cartoes.ObterAsync(cartaoId, usuarioId, ct);
+            if (cartao is null) return new(ErroRecorrencia.CartaoInvalido);
+            if (!cartao.Ativo) return new(ErroRecorrencia.CartaoInativo);
+        }
+
+        // Só vale categoria de despesa visível ao usuário (padrão ou dele).
+        var categoria = await categorias.ObterVisivelAsync(categoriaId, usuarioId, ct);
+        if (categoria is null || categoria.Tipo != TipoCategoria.Despesa) return new(ErroRecorrencia.CategoriaInvalida);
+
+        return new(null, tipo, cartao);
+    }
+}

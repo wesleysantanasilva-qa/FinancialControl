@@ -15,6 +15,8 @@ type Compra = {
   mesFaturaAjustado: string | null
   quantidadeParcelas: number
   parcelas: Parcela[]
+  /** Recorrência que gerou a compra (ocorrência); nulo numa compra avulsa. */
+  recorrenciaId: string | null
 }
 
 /** Ajuste de parcela em andamento: qual compra, qual parcela e o valor digitado. */
@@ -216,6 +218,7 @@ export default function Compras() {
                   <li key={c.id}>
                     <span className="item-info">
                       <span className="item-titulo">{c.descricao}</span>
+                      {c.recorrenciaId && <>{' '}<span className="badge" data-testid="selo-recorrente">Recorrente</span></>}
                       <span className="sep">{' · '}</span>{nomeCategoria(c.categoriaId)}
                       {' · '}<span className="item-valor">{moeda.format(c.valor)}</span>
                       {parcelada && (

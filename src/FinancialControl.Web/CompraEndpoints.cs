@@ -23,13 +23,15 @@ public record ParcelaDto(int Numero, decimal Valor, DateOnly Vencimento, string 
 /// <param name="MesFaturaAjustado">Ajuste manual do mês da 1ª parcela (AAAA-MM) ou nulo, se o cálculo é automático.</param>
 /// <param name="QuantidadeParcelas">1 = à vista.</param>
 /// <param name="Parcelas">Parcelas em ordem de número.</param>
+/// <param name="RecorrenciaId">Recorrência que gerou a compra (ocorrência); nulo numa compra avulsa.</param>
+/// <param name="AjustadaManualmente">Ocorrência editada à mão: preservada quando a recorrência é editada.</param>
 public record CompraDto(Guid Id, string Descricao, Guid CategoriaId, decimal Valor, DateOnly DataCompra, Guid CartaoId,
     DateOnly VencimentoFatura, string MesFatura, string? MesFaturaAjustado, int QuantidadeParcelas,
-    IReadOnlyList<ParcelaDto> Parcelas)
+    IReadOnlyList<ParcelaDto> Parcelas, Guid? RecorrenciaId, bool AjustadaManualmente)
 {
     public static CompraDto De(Compra c) => new(c.Id, c.Descricao, c.CategoriaId, c.Valor, c.DataCompra, c.CartaoId,
         c.VencimentoFatura, c.MesFatura.ToString(), c.MesFaturaAjustado?.ToString(), c.QuantidadeParcelas,
-        c.Parcelas.Select(p => ParcelaDto.De(c, p)).ToList());
+        c.Parcelas.Select(p => ParcelaDto.De(c, p)).ToList(), c.RecorrenciaId, c.AjustadaManualmente);
 }
 
 /// <summary>
@@ -55,7 +57,8 @@ public static class CompraEndpoints
 
         // ?mes=AAAA-MM filtra as compras com alguma parcela vencendo no mês; ?cartaoId= filtra pelo cartão.
         // Sem eles, lista todas.
-        grupo.MapGet("/", async (string? mes, string? cartaoId, ClaimsPrincipal user, CompraService servico,
+        grupo.MapGet("/", async (string? mes, string? cartaoId, HttpContext http, ClaimsPrincipal user,
+            RelogioDoUsuario relogio, CompraService servico,
             CancellationToken ct) =>
         {
             MesDeReferencia? mesFatura = null;
@@ -74,6 +77,7 @@ public static class CompraEndpoints
                 cartao = lido;
             }
 
+            await RecorrenciaEndpoints.GarantirOcorrenciasAsync(http, user, relogio, ct);
             var compras = await servico.ListarAsync(UsuarioId(user), mesFatura, cartao, ct);
             return Results.Ok(compras.Select(CompraDto.De));
         });
@@ -124,6 +128,7 @@ public static class CompraEndpoints
     private static IResult Erro(ErroCompra erro) => erro switch
     {
         ErroCompra.NaoEncontrada => Results.Problem("Compra não encontrada.", statusCode: 404),
+        ErroCompra.OcorrenciaDeRecorrencia => Results.Problem(DespesaEndpoints.OcorrenciaDeRecorrencia, statusCode: 409),
         ErroCompra.ParcelaNaoEncontrada => Results.Problem("Parcela não encontrada.", statusCode: 404),
         ErroCompra.ParcelaTravada => Results.Problem(
             "Esta parcela está numa fatura já paga e não pode ser alterada.", statusCode: 409),

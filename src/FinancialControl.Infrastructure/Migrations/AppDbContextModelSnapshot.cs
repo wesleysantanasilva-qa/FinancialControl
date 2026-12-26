@@ -166,6 +166,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AjustadaManualmente")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("CartaoId")
                         .HasColumnType("uuid");
 
@@ -184,6 +187,13 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasMaxLength(7)
                         .HasColumnType("character varying(7)");
 
+                    b.Property<string>("MesOcorrencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<Guid?>("RecorrenciaId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("UsuarioId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -199,6 +209,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasIndex("CategoriaId");
 
                     b.HasIndex("UsuarioId");
+
+                    b.HasIndex("RecorrenciaId", "MesOcorrencia")
+                        .IsUnique();
 
                     b.ToTable("Compras", (string)null);
                 });
@@ -244,6 +257,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AjustadaManualmente")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("CategoriaId")
                         .HasColumnType("uuid");
 
@@ -254,6 +270,13 @@ namespace FinancialControl.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("MesOcorrencia")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<Guid?>("RecorrenciaId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -272,6 +295,9 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CategoriaId");
+
+                    b.HasIndex("RecorrenciaId", "MesOcorrencia")
+                        .IsUnique();
 
                     b.HasIndex("UsuarioId", "Vencimento");
 
@@ -355,6 +381,60 @@ namespace FinancialControl.Infrastructure.Migrations
                     b.HasIndex("UsuarioId", "MesReferencia");
 
                     b.ToTable("Receitas", (string)null);
+                });
+
+            modelBuilder.Entity("FinancialControl.Domain.Recorrencias.Recorrencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CartaoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CategoriaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Descricao")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("DiaDoMes")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("Fim")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("Inicio")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Tipo")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UsuarioId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CartaoId");
+
+                    b.HasIndex("CategoriaId");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.ToTable("Recorrencias", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Recorrencias_DiaDoMes", "\"DiaDoMes\" BETWEEN 1 AND 31");
+
+                            t.HasCheckConstraint("CK_Recorrencias_Fim", "\"Fim\" IS NULL OR \"Fim\" >= \"Inicio\"");
+
+                            t.HasCheckConstraint("CK_Recorrencias_Valor", "\"Valor\" >= 0.01");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
@@ -600,6 +680,11 @@ namespace FinancialControl.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("FinancialControl.Domain.Recorrencias.Recorrencia", null)
+                        .WithMany()
+                        .HasForeignKey("RecorrenciaId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
                         .WithMany()
                         .HasForeignKey("UsuarioId")
@@ -623,6 +708,11 @@ namespace FinancialControl.Infrastructure.Migrations
                         .HasForeignKey("CategoriaId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.HasOne("FinancialControl.Domain.Recorrencias.Recorrencia", null)
+                        .WithMany()
+                        .HasForeignKey("RecorrenciaId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
                         .WithMany()
@@ -648,6 +738,26 @@ namespace FinancialControl.Infrastructure.Migrations
 
             modelBuilder.Entity("FinancialControl.Domain.Receitas.Receita", b =>
                 {
+                    b.HasOne("FinancialControl.Domain.Categorias.Categoria", null)
+                        .WithMany()
+                        .HasForeignKey("CategoriaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FinancialControl.Domain.Recorrencias.Recorrencia", b =>
+                {
+                    b.HasOne("FinancialControl.Domain.Cartoes.Cartao", null)
+                        .WithMany()
+                        .HasForeignKey("CartaoId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("FinancialControl.Domain.Categorias.Categoria", null)
                         .WithMany()
                         .HasForeignKey("CategoriaId")

@@ -33,5 +33,6 @@ public class UsoDeCategoria(AppDbContext db) : IUsoDeCategoria
     public async Task<bool> EmUsoAsync(Guid categoriaId, CancellationToken ct = default) =>
         await db.Receitas.AnyAsync(r => r.CategoriaId == categoriaId, ct)
         || await db.Despesas.AnyAsync(d => d.CategoriaId == categoriaId, ct)
-        || await db.Compras.AnyAsync(c => c.CategoriaId == categoriaId, ct);
+        || await db.Compras.AnyAsync(c => c.CategoriaId == categoriaId, ct)
+        || await db.Recorrencias.AnyAsync(r => r.CategoriaId == categoriaId, ct);
 }

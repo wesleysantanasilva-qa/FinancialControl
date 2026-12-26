@@ -53,6 +53,9 @@ public enum ErroCompra
     ParcelaNaoEncontrada,
     SemParcelasPosteriores,
     RedistribuicaoInvalida,
+
+    /// <summary>Ocorrência de recorrência não é excluída sozinha: exclua ou edite a recorrência.</summary>
+    OcorrenciaDeRecorrencia,
 }
 
 /// <summary>
@@ -84,7 +87,7 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
     public async Task<ResultadoCompra> CriarAsync(string usuarioId, DadosCompra dados, DateOnly hoje,
         CancellationToken ct = default)
     {
-        var v = await ValidarAsync(usuarioId, dados, hoje, cartaoAtual: null, ct);
+        var v = await ValidarAsync(usuarioId, dados, hoje, atual: null, ct);
         if (v.Erro is { } erro) return ResultadoCompra.Falha(erro);
 
         var compra = Compra.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
@@ -105,7 +108,7 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         var compra = await repositorio.ObterAsync(id, usuarioId, ct);
         if (compra is null) return ResultadoCompra.Falha(ErroCompra.NaoEncontrada);
 
-        var v = await ValidarAsync(usuarioId, dados, hoje, cartaoAtual: compra.CartaoId, ct);
+        var v = await ValidarAsync(usuarioId, dados, hoje, atual: compra, ct);
         if (v.Erro is { } erro) return ResultadoCompra.Falha(erro);
 
         if (compra.TemParcelaTravada && compra.RegeneraParcelas(dados.Valor!.Value, dados.DataCompra!.Value,
@@ -128,6 +131,7 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
     {
         var compra = await repositorio.ObterAsync(id, usuarioId, ct);
         if (compra is null) return ResultadoCompra.Falha(ErroCompra.NaoEncontrada);
+        if (compra.EhOcorrencia) return ResultadoCompra.Falha(ErroCompra.OcorrenciaDeRecorrencia);
         if (compra.TemParcelaTravada) return ResultadoCompra.Falha(ErroCompra.ParcelaTravada);
 
         repositorio.Remover(compra);
@@ -179,12 +183,14 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
     private sealed record Validacao(ErroCompra? Erro, Domain.Cartoes.Cartao? Cartao = null,
         MesDeReferencia? MesFatura = null, int QuantidadeParcelas = 1);
 
-    /// <param name="cartaoAtual">
-    /// Cartão que a compra já tem (na edição). Ele continua aceito mesmo inativo; outro cartão inativo, não.
+    /// <param name="atual">
+    /// A compra sendo editada (nulo na criação). O cartão que ela já tem continua aceito mesmo inativo; outro
+    /// cartão inativo, não. Uma ocorrência de recorrência pode manter a data futura com que foi gerada.
     /// </param>
-    private async Task<Validacao> ValidarAsync(string usuarioId, DadosCompra dados, DateOnly hoje, Guid? cartaoAtual,
+    private async Task<Validacao> ValidarAsync(string usuarioId, DadosCompra dados, DateOnly hoje, Compra? atual,
         CancellationToken ct)
     {
+        var cartaoAtual = atual?.CartaoId;
         if (!Compra.DescricaoValida(dados.Descricao)) return new(ErroCompra.DescricaoVazia);
         if (!Compra.DescricaoCabe(dados.Descricao!)) return new(ErroCompra.DescricaoLonga);
         if (dados.CategoriaId is not { } categoriaId || categoriaId == Guid.Empty)
@@ -199,7 +205,8 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
         }
 
         if (dados.DataCompra is not { } data) return new(ErroCompra.DataObrigatoria);
-        if (!Compra.DataCompraValida(data, hoje)) return new(ErroCompra.DataFutura);
+        if (!(atual?.AceitaDataNaEdicao(data, hoje) ?? Compra.DataCompraValida(data, hoje)))
+            return new(ErroCompra.DataFutura);
         if (dados.CartaoId is not { } cartaoId || cartaoId == Guid.Empty) return new(ErroCompra.CartaoObrigatorio);
 
         MesDeReferencia? mesFatura = null;

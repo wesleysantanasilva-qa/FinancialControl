@@ -4,6 +4,7 @@ using FinancialControl.Domain.Compras;
 using FinancialControl.Domain.Despesas;
 using FinancialControl.Domain.Faturas;
 using FinancialControl.Domain.Receitas;
+using FinancialControl.Domain.Recorrencias;
 using FinancialControl.Domain.Saldos;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -22,6 +23,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Cartao> Cartoes => Set<Cartao>();
     public DbSet<Compra> Compras => Set<Compra>();
     public DbSet<PagamentoFatura> PagamentosFatura => Set<PagamentoFatura>();
+    public DbSet<Recorrencia> Recorrencias => Set<Recorrencia>();
+
+    /// <summary>Mês AAAA-MM gravado como texto (receitas, compras e ocorrências de recorrência).</summary>
+    private static ValueConverter<MesDeReferencia, string> MesComoTexto() =>
+        new(m => m.ToString(), s => MesDeReferencia.Ler(s));
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -81,6 +87,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // A regra "categoria em uso não pode ser excluída" fica no serviço; a FK só garante a integridade.
             b.HasOne<Categoria>().WithMany().HasForeignKey(d => d.CategoriaId).OnDelete(DeleteBehavior.NoAction);
             b.HasIndex(d => new { d.UsuarioId, d.Vencimento });
+            // Ocorrência de recorrência: no máximo uma por mês. Excluir a recorrência anula o vínculo (histórico fica).
+            b.Property(d => d.MesOcorrencia).HasConversion(MesComoTexto()).HasMaxLength(7).IsRequired(false);
+            b.Property(d => d.AjustadaManualmente).IsRequired();
+            b.Ignore(d => d.EhOcorrencia);
+            b.HasOne<Recorrencia>().WithMany().HasForeignKey(d => d.RecorrenciaId).OnDelete(DeleteBehavior.SetNull);
+            b.HasIndex(d => new { d.RecorrenciaId, d.MesOcorrencia }).IsUnique();
         });
 
         builder.Entity<Cartao>(b =>
@@ -129,6 +141,36 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.HasMany(c => c.Parcelas).WithOne().HasForeignKey(p => p.CompraId).OnDelete(DeleteBehavior.Cascade);
             b.Navigation(c => c.Parcelas).HasField("_parcelas").UsePropertyAccessMode(PropertyAccessMode.Field);
             b.HasIndex(c => c.UsuarioId);
+            // Ocorrência de recorrência: no máximo uma por mês. Excluir a recorrência anula o vínculo (histórico fica).
+            b.Property(c => c.MesOcorrencia).HasConversion(MesComoTexto()).HasMaxLength(7).IsRequired(false);
+            b.Property(c => c.AjustadaManualmente).IsRequired();
+            b.Ignore(c => c.EhOcorrencia);
+            b.HasOne<Recorrencia>().WithMany().HasForeignKey(c => c.RecorrenciaId).OnDelete(DeleteBehavior.SetNull);
+            b.HasIndex(c => new { c.RecorrenciaId, c.MesOcorrencia }).IsUnique();
+        });
+
+        builder.Entity<Recorrencia>(b =>
+        {
+            b.ToTable("Recorrencias", t =>
+            {
+                t.HasCheckConstraint("CK_Recorrencias_DiaDoMes",
+                    $"\"DiaDoMes\" BETWEEN {Recorrencia.PrimeiroDia} AND {Recorrencia.UltimoDia}");
+                t.HasCheckConstraint("CK_Recorrencias_Valor", "\"Valor\" >= 0.01");
+                t.HasCheckConstraint("CK_Recorrencias_Fim", "\"Fim\" IS NULL OR \"Fim\" >= \"Inicio\"");
+            });
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).ValueGeneratedNever();
+            b.Property(r => r.UsuarioId).IsRequired();
+            b.Property(r => r.Tipo).IsRequired();
+            b.Property(r => r.Descricao).HasMaxLength(Recorrencia.TamanhoMaximoDescricao).IsRequired();
+            b.Property(r => r.Valor).HasPrecision(14, 2);
+            b.Property(r => r.DiaDoMes).IsRequired();
+            b.Property(r => r.Inicio).IsRequired();
+            b.HasOne<IdentityUser>().WithMany().HasForeignKey(r => r.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            // "Categoria/cartão em uso não podem ser excluídos" fica no serviço; as FKs só garantem a integridade.
+            b.HasOne<Categoria>().WithMany().HasForeignKey(r => r.CategoriaId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<Cartao>().WithMany().HasForeignKey(r => r.CartaoId).OnDelete(DeleteBehavior.NoAction);
+            b.HasIndex(r => r.UsuarioId);
         });
 
         builder.Entity<Parcela>(b =>
