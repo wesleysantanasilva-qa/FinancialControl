@@ -12,7 +12,8 @@ namespace FinancialControl.Tests;
 /// lê e grava só por SQL literal, com as colunas que o teste precisa. Os testes de migration nunca usam o
 /// <see cref="AppDbContext"/> nem as entidades do modelo atual para ler ou gravar: colunas novas de migrations
 /// posteriores não os afetam. O contexto aparece aqui só para obter o <see cref="IMigrator"/>, que aplica as
-/// migrations já compiladas.
+/// migrations já compiladas. A exceção são os testes de atualização completa, que sempre migram até a última
+/// versão antes de ler pelo modelo (<see cref="MigrarAteAUltimaAsync"/> e <see cref="NovoContexto"/>).
 /// </summary>
 public sealed class BancoDeMigracao : IAsyncLifetime
 {
@@ -25,10 +26,26 @@ public sealed class BancoDeMigracao : IAsyncLifetime
     /// <summary>Aplica (ou desfaz) as migrations até a migration alvo, pelo nome completo (ex.: "20261226164052_Recorrencias").</summary>
     public async Task MigrarParaAsync(string migration)
     {
-        await using var db = new AppDbContext(
-            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_container.GetConnectionString()).Options);
+        await using var db = NovoContexto();
         await db.GetService<IMigrator>().MigrateAsync(migration);
     }
+
+    /// <summary>
+    /// Aplica todas as migrations até a ÚLTIMA. Só para os testes de atualização completa
+    /// (<see cref="AtualizacaoCompletaTests"/>), que leem pela aplicação depois disso.
+    /// </summary>
+    public async Task MigrarAteAUltimaAsync()
+    {
+        await using var db = NovoContexto();
+        await db.Database.MigrateAsync();
+    }
+
+    /// <summary>
+    /// Contexto da aplicação (modelo atual). Só vale com o banco na última migration (<see cref="MigrarAteAUltimaAsync"/>);
+    /// os testes de uma migration específica nunca o usam.
+    /// </summary>
+    public AppDbContext NovoContexto() =>
+        new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_container.GetConnectionString()).Options);
 
     /// <summary>Conexão aberta com o banco; quem chama a descarta.</summary>
     public async Task<NpgsqlConnection> AbrirConexaoAsync()
