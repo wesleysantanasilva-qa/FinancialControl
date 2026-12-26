@@ -117,7 +117,13 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
 
         var compra = Compra.Criar(usuarioId, dados.Descricao!, dados.CategoriaId!.Value, dados.Valor!.Value,
             dados.DataCompra!.Value, v.Cartao!, hoje, v.MesFatura, v.QuantidadeParcelas);
-        if (await CaiEmFaturaPagaAsync(compra, ct)) return ResultadoCompra.Falha(ErroCompra.ParcelaEmFaturaPaga);
+        if (await CaiEmFaturaPagaAsync(compra, ct))
+            return regras is null
+                ? ResultadoCompra.Falha(ErroCompra.ParcelaEmFaturaPaga)
+                // Com "Repetir todo mês", a 1ª ocorrência numa fatura paga é recusada (nada é gravado) com a data
+                // da próxima fatura em aberto; o pulo em silêncio só vale para as ocorrências geradas depois.
+                : ResultadoCompra.Falha(new FalhaRepeticao(ErroRepeticao.FaturaPaga,
+                    await ProximaFaturaEmAbertoAsync(v.Cartao!, compra.Parcelas.Single().MesFatura, ct)));
 
         if (regras is not null)
         {
@@ -203,6 +209,15 @@ public class CompraService(ICompraRepositorio repositorio, ICategoriaRepositorio
 
     private Task<bool> CaiEmFaturaPagaAsync(Compra compra, CancellationToken ct) =>
         pagamentosDeFatura.AlgumPagoAsync(compra.CartaoId, compra.Parcelas.Select(p => p.MesFatura).ToList(), ct);
+
+    /// <summary>Vencimento da primeira fatura não paga do cartão depois de <paramref name="mesPago"/>.</summary>
+    private async Task<DateOnly> ProximaFaturaEmAbertoAsync(Domain.Cartoes.Cartao cartao, MesDeReferencia mesPago,
+        CancellationToken ct)
+    {
+        var mes = mesPago.SomarMeses(1);
+        while (await pagamentosDeFatura.AlgumPagoAsync(cartao.Id, [mes], ct)) mes = mes.SomarMeses(1);
+        return cartao.VencimentoNoMes(mes);
+    }
 
     private static ErroCompra? ErroDoValor(decimal? valor) => valor is not { } v
         ? ErroCompra.ValorObrigatorio

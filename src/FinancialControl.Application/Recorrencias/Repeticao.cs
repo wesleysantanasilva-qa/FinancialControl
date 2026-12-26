@@ -49,9 +49,18 @@ public enum ErroRepeticao
 
     /// <summary>Outra requisição gravou ao mesmo tempo (índice único recorrência + mês).</summary>
     Conflito,
+
+    /// <summary>
+    /// A compra do formulário (1ª ocorrência) cairia numa fatura já paga do cartão. A data é o vencimento da
+    /// próxima fatura em aberto do cartão.
+    /// </summary>
+    FaturaPaga,
 }
 
-/// <param name="DataCorreta">Em <see cref="ErroRepeticao.DataNaoEhUltimoDiaUtil"/>, o último dia útil do mês da data.</param>
+/// <param name="DataCorreta">
+/// Em <see cref="ErroRepeticao.DataNaoEhUltimoDiaUtil"/>, o último dia útil do mês da data; em
+/// <see cref="ErroRepeticao.FaturaPaga"/>, o vencimento da próxima fatura em aberto do cartão.
+/// </param>
 public sealed record FalhaRepeticao(ErroRepeticao Erro, DateOnly? DataCorreta = null);
 
 /// <summary>Regras de data de "Repetir todo mês", por tipo. Ver <see cref="Validar"/>.</summary>

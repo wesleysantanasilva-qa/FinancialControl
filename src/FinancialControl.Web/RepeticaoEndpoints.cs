@@ -41,6 +41,10 @@ public static class RepeticaoEndpoints
             "mesReferencia"),
         ErroRepeticao.RepetirAteAntesDaData => Problema(
             "\"Repetir até\" não pode ser anterior à data do lançamento.", "repetirAte"),
+        ErroRepeticao.FaturaPaga => Problema(
+            "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
+            $"ou desfaça o pagamento dessa fatura antes. A próxima fatura em aberto vence em {Formatar(falha.DataCorreta!.Value)}.",
+            "mesFatura"),
         _ => Problema("Não foi possível repetir todo mês.", null),
     };
 

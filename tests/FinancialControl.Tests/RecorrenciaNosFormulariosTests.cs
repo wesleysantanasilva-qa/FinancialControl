@@ -830,6 +830,60 @@ public class RecorrenciaNosFormulariosTests : IClassFixture<ApiComRelogioFixo>
         Assert.Equal((criada.Id, (Guid?)null), (sobrou.Id, sobrou.RecorrenciaId));
     }
 
+    private const string FaturaPagaProxima1704 =
+        "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
+        "ou desfaça o pagamento dessa fatura antes. A próxima fatura em aberto vence em 17/04/2027.";
+
+    /// <summary>Hoje 20/03/2027: a fatura de março (fecha 10/03, vence 17/03) tem uma compra avulsa e está paga.</summary>
+    private async Task<(HttpClient Client, Guid Cartao)> FaturaDeMarcoPagaAsync()
+    {
+        Hoje("2027-03-20");
+        var client = await NovoUsuarioAsync();
+        var cartao = await CartaoAsync(client);
+        await CriarAsync<CompraJson>(client, "/compras", Compra(cartao, "2027-03-01", repetir: null, descricao: "Avulsa"));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/faturas/{cartao}/2027-03/pagamento",
+            new { dataPagamento = "2027-03-17" })).StatusCode);
+        return (client, cartao);
+    }
+
+    [Fact]
+    public async Task Compra_repetida_de_05_03_2027_com_a_fatura_de_marco_paga_da_400_com_17_04_2027_e_nada_gravado()
+    {
+        var (client, cartao) = await FaturaDeMarcoPagaAsync();
+
+        await AssertProblemaAsync(await client.PostAsJsonAsync("/compras", Compra(cartao, "2027-03-05")),
+            HttpStatusCode.BadRequest, FaturaPagaProxima1704, "mesFatura");
+
+        Assert.Equal(["Avulsa"], (await ComprasAsync(client)).Select(c => c.Descricao));
+        Assert.Empty(await RecorrenciasAsync(client));
+    }
+
+    [Fact]
+    public async Task Compra_repetida_com_mes_da_fatura_ajustado_para_marco_pago_da_400_com_17_04_2027_e_nada_gravado()
+    {
+        var (client, cartao) = await FaturaDeMarcoPagaAsync();
+
+        // Pela regra, 15/03 iria para a fatura de abril; o ajuste manual a põe na de março, já paga.
+        await AssertProblemaAsync(
+            await client.PostAsJsonAsync("/compras", Compra(cartao, "2027-03-15", mesFatura: "2027-03")),
+            HttpStatusCode.BadRequest, FaturaPagaProxima1704, "mesFatura");
+
+        Assert.Equal(["Avulsa"], (await ComprasAsync(client)).Select(c => c.Descricao));
+        Assert.Empty(await RecorrenciasAsync(client));
+    }
+
+    [Fact]
+    public async Task Compra_sem_repetir_na_fatura_paga_continua_com_409_e_a_mensagem_de_antes()
+    {
+        var (client, cartao) = await FaturaDeMarcoPagaAsync();
+
+        await AssertProblemaAsync(await client.PostAsJsonAsync("/compras", Compra(cartao, "2027-03-05", repetir: null)),
+            HttpStatusCode.Conflict,
+            "Uma parcela desta compra cairia numa fatura já paga deste cartão. Escolha outro mês da fatura " +
+            "ou desfaça o pagamento dessa fatura antes.");
+        Assert.Single(await ComprasAsync(client));
+    }
+
     [Fact]
     public async Task Cartao_usado_pela_compra_recorrente_do_formulario_nao_pode_ser_excluido()
     {
