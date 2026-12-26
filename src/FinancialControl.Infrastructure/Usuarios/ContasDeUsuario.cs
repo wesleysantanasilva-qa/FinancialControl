@@ -102,6 +102,13 @@ public class ContasDeUsuario(UserManager<IdentityUser> usuarios, AppDbContext db
         return conta is not null && !Bloqueado(conta.LockoutEnd);
     }
 
+    public async Task<bool> SenhaConfereAsync(string id, string senha, CancellationToken ct = default)
+    {
+        var usuario = await usuarios.FindByIdAsync(id);
+        // UserManager.CheckPasswordAsync não mexe no contador de tentativas (o SignInManager é que mexe).
+        return usuario is not null && await usuarios.CheckPasswordAsync(usuario, senha);
+    }
+
     private async Task<HashSet<string>> IdsDosAdminsAsync(CancellationToken ct) =>
         (await db.UserRoles.Where(r => r.RoleId == PapeisPadrao.IdAdmin).Select(r => r.UserId).ToListAsync(ct))
         .ToHashSet();

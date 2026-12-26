@@ -16,9 +16,10 @@ public static class AdminInicial
         {
             await using var scope = services.CreateAsyncScope();
             var servico = scope.ServiceProvider.GetRequiredService<AdminUsuariosService>();
-            var (resultado, mensagens) = await servico.GarantirAdminInicialAsync(email, configuracao["Admin:Senha"], ct);
+            var garantido = await servico.GarantirAdminInicialAsync(email, configuracao["Admin:Senha"], ct);
+            var mensagens = garantido.Mensagens;
 
-            switch (resultado)
+            switch (garantido.Resultado)
             {
                 case ResultadoAdminInicial.SemConfiguracao:
                     logger.LogWarning(
@@ -38,6 +39,14 @@ public static class AdminInicial
                     logger.LogInformation("Usuário {Email} promovido a administrador.", email);
                     break;
             }
+
+            if (garantido.SenhaDiferente)
+                logger.LogWarning(
+                    "A conta {Email} já existia e Admin:Senha não confere com a senha gravada: a senha não é trocada " +
+                    "na inicialização, então o login com Admin:Senha vai falhar. Entre com a senha original, " +
+                    "configure outro e-mail ou redefina a senha pela administração.", email);
+            if (garantido.Bloqueado)
+                logger.LogWarning("A conta {Email} está bloqueada: o login vai falhar até ela ser desbloqueada.", email);
         }
         catch (Exception ex)
         {

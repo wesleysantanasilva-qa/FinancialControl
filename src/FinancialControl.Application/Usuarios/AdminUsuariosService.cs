@@ -29,6 +29,11 @@ public interface IContasDeUsuario
 
     /// <summary>Falso se a conta não existe ou está bloqueada: a sessão dela deve ser recusada.</summary>
     Task<bool> EstaAtivaAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Confere a senha com a gravada, sem login: não conta como tentativa errada nem bloqueia a conta.
+    /// </summary>
+    Task<bool> SenhaConfereAsync(string id, string senha, CancellationToken ct = default);
 }
 
 public enum ErroUsuario
@@ -62,6 +67,19 @@ public enum ResultadoAdminInicial
     Criado,
     Promovido,
     JaEraAdmin,
+}
+
+/// <summary>
+/// Resultado da garantia do admin inicial. SenhaDiferente e Bloqueado só valem para conta que já existia:
+/// a senha configurada não confere com a gravada (que não é trocada) ou a conta está bloqueada pelo admin.
+/// </summary>
+public sealed record AdminInicialGarantido(
+    ResultadoAdminInicial Resultado,
+    IReadOnlyList<string>? Mensagens = null,
+    bool SenhaDiferente = false,
+    bool Bloqueado = false)
+{
+    public IReadOnlyList<string> Mensagens { get; } = Mensagens ?? [];
 }
 
 /// <summary>Regras da administração de usuários.</summary>
@@ -131,23 +149,31 @@ public class AdminUsuariosService(IContasDeUsuario contas)
     /// <summary>
     /// Garante o primeiro admin a partir da configuração: cria a conta se o e-mail não existe
     /// ou promove a conta que já existe (sem trocar a senha dela).
+    /// Para uma conta que já existe, informa se a senha configurada não confere com a gravada
+    /// e se a conta está bloqueada, porque nesses casos o login com a configuração falha.
     /// </summary>
-    public async Task<(ResultadoAdminInicial Resultado, IReadOnlyList<string> Mensagens)> GarantirAdminInicialAsync(
+    public async Task<AdminInicialGarantido> GarantirAdminInicialAsync(
         string? email, string? senha, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(email)) return (ResultadoAdminInicial.SemConfiguracao, []);
+        if (string.IsNullOrWhiteSpace(email)) return new(ResultadoAdminInicial.SemConfiguracao);
         email = email.Trim();
 
         var existente = await contas.ObterPorEmailAsync(email, ct);
         if (existente is not null)
         {
-            if (existente.Papel == Papeis.Admin) return (ResultadoAdminInicial.JaEraAdmin, []);
-            await contas.DefinirPapelAsync(existente.Id, Papeis.Admin, ct);
-            return (ResultadoAdminInicial.Promovido, []);
+            var resultado = ResultadoAdminInicial.JaEraAdmin;
+            if (existente.Papel != Papeis.Admin)
+            {
+                await contas.DefinirPapelAsync(existente.Id, Papeis.Admin, ct);
+                resultado = ResultadoAdminInicial.Promovido;
+            }
+
+            var senhaDiferente = !string.IsNullOrEmpty(senha) && !await contas.SenhaConfereAsync(existente.Id, senha, ct);
+            return new(resultado, SenhaDiferente: senhaDiferente, Bloqueado: existente.Bloqueado);
         }
 
-        if (string.IsNullOrEmpty(senha)) return (ResultadoAdminInicial.SemSenha, []);
+        if (string.IsNullOrEmpty(senha)) return new(ResultadoAdminInicial.SemSenha);
         var erros = await contas.CriarAsync(email, senha, Papeis.Admin, ct);
-        return erros.Count > 0 ? (ResultadoAdminInicial.Recusado, erros) : (ResultadoAdminInicial.Criado, []);
+        return erros.Count > 0 ? new(ResultadoAdminInicial.Recusado, erros) : new(ResultadoAdminInicial.Criado);
     }
 }

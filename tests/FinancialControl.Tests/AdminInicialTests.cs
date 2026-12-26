@@ -93,9 +93,86 @@ public class AdminInicialTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var logger = await GarantirAsync(email.ToUpperInvariant(), "OutraSenha@1");
 
         Assert.Equal(["Admin"], await PapeisDeAsync(email));
-        Assert.Contains("promovido", Assert.Single(logger.Registros).Mensagem);
+        Assert.Collection(logger.Registros,
+            r => Assert.Contains("promovido", r.Mensagem),
+            r => Assert.Contains("não confere com a senha gravada", r.Mensagem));
         Assert.Equal(HttpStatusCode.OK, (await LoginAsync(email, UsuariosDeTeste.Senha)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(email, "OutraSenha@1")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Usuario_que_ja_existe_promovido_com_a_mesma_senha_nao_registra_aviso_de_senha()
+    {
+        var email = await factory.CriarUsuarioAsync();
+
+        var logger = await GarantirAsync(email, UsuariosDeTeste.Senha);
+
+        Assert.Contains("promovido", Assert.Single(logger.Registros).Mensagem);
+    }
+
+    [Fact]
+    public async Task Admin_que_ja_existe_com_senha_configurada_diferente_registra_aviso_sem_trocar_nem_mostrar_a_senha()
+    {
+        var email = UsuariosDeTeste.NovoEmail();
+        await GarantirAsync(email, "Admin@123");
+
+        var logger = await GarantirAsync(email, "SenhaNova@9");
+
+        var aviso = Assert.Single(logger.Registros);
+        Assert.Equal(LogLevel.Warning, aviso.Nivel);
+        Assert.Contains("Admin:Senha não confere com a senha gravada", aviso.Mensagem);
+        Assert.DoesNotContain("SenhaNova@9", aviso.Mensagem);
+        Assert.DoesNotContain("Admin@123", aviso.Mensagem);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(email, "Admin@123")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(email, "SenhaNova@9")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_que_ja_existe_sem_senha_configurada_nao_registra_nada()
+    {
+        var email = UsuariosDeTeste.NovoEmail();
+        await GarantirAsync(email, "Admin@123");
+
+        var logger = await GarantirAsync(email, null);
+
+        Assert.Empty(logger.Registros);
+    }
+
+    [Fact]
+    public async Task Conferir_a_senha_diferente_varias_vezes_nao_conta_tentativa_nem_bloqueia_o_admin()
+    {
+        var email = UsuariosDeTeste.NovoEmail();
+        await GarantirAsync(email, "Admin@123");
+
+        for (var i = 0; i < 6; i++) await GarantirAsync(email, "SenhaNova@9");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var usuarios = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var usuario = await usuarios.FindByEmailAsync(email);
+            Assert.Equal(0, await usuarios.GetAccessFailedCountAsync(usuario!));
+        }
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(email, "Admin@123")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_que_ja_existe_bloqueado_registra_aviso_de_bloqueio()
+    {
+        var email = UsuariosDeTeste.NovoEmail();
+        await GarantirAsync(email, "Admin@123");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var usuarios = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var usuario = await usuarios.FindByEmailAsync(email);
+            await usuarios.SetLockoutEndDateAsync(usuario!,
+                FinancialControl.Infrastructure.Usuarios.ContasDeUsuario.FimDoBloqueio);
+        }
+
+        var logger = await GarantirAsync(email, "Admin@123");
+
+        var aviso = Assert.Single(logger.Registros);
+        Assert.Equal(LogLevel.Warning, aviso.Nivel);
+        Assert.Contains("está bloqueada", aviso.Mensagem);
     }
 
     [Fact]
