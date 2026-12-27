@@ -17,7 +17,9 @@ public class CompraRepositorio(AppDbContext db) : ICompraRepositorio
         {
             var inicio = mes.PrimeiroDia;
             var fim = inicio.AddMonths(1);
-            consulta = consulta.Where(c => c.Parcelas.Any(p => p.Vencimento >= inicio && p.Vencimento < fim));
+            // Compra estornada sem parcelas (todas removidas) não tem mês de fatura: vale o mês da data da compra.
+            consulta = consulta.Where(c => c.Parcelas.Any(p => p.Vencimento >= inicio && p.Vencimento < fim)
+                || (!c.Parcelas.Any() && c.DataCompra >= inicio && c.DataCompra < fim));
         }
         if (cartaoId is { } id) consulta = consulta.Where(c => c.CartaoId == id);
 

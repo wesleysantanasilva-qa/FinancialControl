@@ -185,6 +185,32 @@ public class EstornoTests : PageTest
     }
 
     [Fact]
+    public async Task Compra_de_hoje_estornada_continua_na_lista_do_mes_atual_com_o_selo()
+    {
+        await CriarCompraAsync("Ingresso", 75.00m, Hoje);
+        await AbrirComprasAsync("Ingresso");
+        var filtro = Page.GetByLabel("Mês da fatura", new() { Exact = true });
+        // Antes do estorno, a compra está na fatura do mês que vem; no mês atual não há nada.
+        await filtro.FillAsync(Mes(MesAtual));
+        await Expect(Page.GetByText("Nenhuma compra com estes filtros.")).ToBeVisibleAsync();
+        await filtro.FillAsync(Mes(M1));
+        await AbrirDialogoAsync("Ingresso");
+        await Dialogo.GetByRole(AriaRole.Button, new() { Name = "Estornar compra" }).ClickAsync();
+        await Expect(Dialogo).ToHaveCountAsync(0);
+
+        // Sem parcelas, a compra estornada vale pelo mês da data: sai do mês que vem e aparece no atual.
+        await Expect(Page.GetByText("Nenhuma compra com estes filtros.")).ToBeVisibleAsync();
+        await filtro.FillAsync(Mes(MesAtual));
+        await Expect(Compra("Ingresso").GetByTestId("selo-estornada")).ToHaveTextAsync("Estornada");
+        await Expect(Compra("Ingresso")).ToContainTextAsync("R$ 75,00");
+        await Expect(Page.GetByRole(AriaRole.List, new() { Name = "Lista de compras" }).GetByRole(AriaRole.Listitem))
+            .ToHaveCountAsync(1);
+        await Botao("Ver todas").ClickAsync();
+        await Expect(Compra("Ingresso").GetByTestId("selo-estornada")).ToBeVisibleAsync();
+        SemErrosNoConsole();
+    }
+
+    [Fact]
     public async Task Compra_antiga_estornada_volta_como_credito_e_abate_a_fatura_da_compra_de_hoje()
     {
         await CriarCompraAsync("Jaqueta", 120.00m, SetentaDiasAtras);

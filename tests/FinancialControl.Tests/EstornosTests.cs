@@ -308,6 +308,50 @@ public class EstornosTests : IClassFixture<ApiComRelogioFixo>
         Assert.Empty(await CreditosAUtilizarAsync(client));
     }
 
+    [Fact]
+    public async Task Compra_estornada_sem_parcelas_aparece_no_filtro_pelo_mes_da_data_da_compra()
+    {
+        // TV em 09/03/2027 (fatura que vence 17/03/2027) e Rádio em 12/03/2027 (fatura que vence 17/04/2027).
+        Hoje("2027-03-12");
+        var client = await NovoUsuarioAsync();
+        var cartao = await CartaoAAsync(client);
+        var eletronicos = await CategoriaAsync(client, "Eletrônicos");
+        var tv = await CompraAsync(client, cartao, eletronicos, "TV", 500.00m, "2027-03-09");
+        var radio = await CompraAsync(client, cartao, eletronicos, "Rádio", 80.00m, "2027-03-12");
+        await EstornarAsync(client, radio);
+
+        // O Rádio não tem mais parcela em abril: aparece em março, o mês da data da compra.
+        var marco = (await client.GetFromJsonAsync<List<CompraJson>>("/compras?mes=2027-03"))!;
+        Assert.Equal([("TV", false), ("Rádio", true)], marco.Select(c => (c.Descricao, c.Estornada)));
+        Assert.Empty((await client.GetFromJsonAsync<List<CompraJson>>("/compras?mes=2027-04"))!);
+        var todas = (await client.GetFromJsonAsync<List<CompraJson>>("/compras"))!;
+        Assert.Equal(["TV", "Rádio"], todas.Select(c => c.Descricao));
+        var doCartao = (await client.GetFromJsonAsync<List<CompraJson>>($"/compras?mes=2027-03&cartaoId={cartao}"))!;
+        Assert.Equal(2, doCartao.Count);
+        Assert.Equal(tv, marco[0].Id);
+    }
+
+    [Fact]
+    public async Task Previa_e_identica_ao_resultado_do_estorno_de_compra_parcelada_com_parte_cobrada()
+    {
+        // Celular de 300,00 em 3x em 05/02/2027: 1ª parcela (100,00) na fatura de 17/02/2027, já fechada em 20/03/2027.
+        Hoje("2027-03-20");
+        var client = await NovoUsuarioAsync();
+        var cartao = await CartaoAAsync(client);
+        var eletronicos = await CategoriaAsync(client, "Eletrônicos");
+        var celular = await CompraAsync(client, cartao, eletronicos, "Celular", 300.00m, "2027-02-05", parcelas: 3);
+
+        var previa = await PreviaAsync(client, celular);
+        var r = await PostEstornoAsync(client, celular);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var estorno = (await r.Content.ReadFromJsonAsync<EstornoJson>())!;
+
+        var esperado = new PreviaJson(1, 100.00m, 2, 200.00m, new DestinoJson(cartao, new DateOnly(2027, 4, 17)));
+        Assert.Equal(esperado, previa);
+        Assert.Equal(new EstornoJson(1, 100.00m, 2, 200.00m, new DestinoJson(cartao, new DateOnly(2027, 4, 17)),
+            new DateOnly(2027, 3, 20)), estorno);
+    }
+
     // ---- Cenário F ----
 
     [Fact]

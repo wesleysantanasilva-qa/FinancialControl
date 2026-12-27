@@ -693,11 +693,15 @@ select[aria-invalid="true"] {
   font-weight: 700;
 }
 
+/* Desabilitado, em qualquer botão (primário, perigo...): fundo e texto próprios em vez de opacidade, para o texto
+   continuar legível nos dois temas (--muted sobre --surface-2: contraste acima de 4,5:1 no claro e no escuro). */
 button:disabled,
 button:disabled:hover {
   cursor: not-allowed;
-  opacity: 0.55;
-  background: var(--surface);
+  opacity: 1;
+  background: var(--surface-2);
+  border-color: var(--field-border);
+  color: var(--muted);
   filter: none;
 }
 
@@ -1454,16 +1458,6 @@ button:disabled:hover {
 .botao-perigo:hover {
   background: var(--neg);
   filter: brightness(1.08);
-}
-
-/* Mais específico que button:disabled, que trocaria o fundo por --surface e esconderia o texto. */
-.botao-perigo:disabled,
-.botao-perigo:disabled:hover {
-  opacity: 0.6;
-  cursor: not-allowed;
-  background: var(--neg);
-  border-color: var(--neg);
-  filter: none;
 }
 
 /* ---------- Estornos nas faturas ---------- */
