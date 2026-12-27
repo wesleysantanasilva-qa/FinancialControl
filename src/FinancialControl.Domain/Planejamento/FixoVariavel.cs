@@ -1,7 +1,7 @@
 namespace FinancialControl.Domain.Planejamento;
 
 /// <summary>
-/// O consumo do mês dividido em fixo (despesas e compras que vieram de recorrências) e variável (o resto).
+/// O consumo BRUTO do mês (antes dos estornos) dividido em fixo (despesas e compras que vieram de recorrências) e variável (o resto).
 /// O percentual do variável é 100,00 − o do fixo, para os dois sempre somarem 100,00. Consumo zero: ambos nulos.
 /// </summary>
 public sealed record FixoVariavel(decimal Fixo, decimal? PercentualFixo, decimal Variavel, decimal? PercentualVariavel)

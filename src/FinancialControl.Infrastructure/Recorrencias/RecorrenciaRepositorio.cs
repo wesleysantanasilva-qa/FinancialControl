@@ -59,7 +59,7 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
             .Select(g => new { Id = g.Key, Data = g.Min(d => d.Vencimento) })
             .ToListAsync(ct);
         var compras = await db.Compras
-            .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null && c.DataCompra >= hoje
+            .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null && c.DataCompra >= hoje && c.EstornadaEm == null
                 && (recorrenciaId == null || c.RecorrenciaId == recorrenciaId))
             .GroupBy(c => c.RecorrenciaId!.Value)
             .Select(g => new { Id = g.Key, Data = g.Min(c => c.DataCompra) })
@@ -79,7 +79,7 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
         Guid? recorrenciaId = null, CancellationToken ct = default)
     {
         var compras = await db.Compras
-            .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null && c.DataCompra >= hoje
+            .Where(c => c.UsuarioId == usuarioId && c.RecorrenciaId != null && c.DataCompra >= hoje && c.EstornadaEm == null
                 && (recorrenciaId == null || c.RecorrenciaId == recorrenciaId))
             .Include(c => c.Parcelas)
             .AsSplitQuery()
@@ -87,7 +87,7 @@ public class RecorrenciaRepositorio(AppDbContext db) : IRecorrenciaRepositorio
             .ToListAsync(ct);
         return compras
             .GroupBy(c => c.RecorrenciaId!.Value)
-            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.DataCompra).ThenBy(c => c.Id).First().VencimentoFatura);
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.DataCompra).ThenBy(c => c.Id).First().VencimentoFatura!.Value);
     }
 
     public void Adicionar(Recorrencia recorrencia) => db.Recorrencias.Add(recorrencia);

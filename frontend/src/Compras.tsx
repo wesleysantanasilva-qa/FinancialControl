@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCargaPorFiltro } from './useCargaPorFiltro'
 import CamposRepeticao, { ErroDoCampo } from './Repeticao'
+import DialogoEstorno from './DialogoEstorno'
 import { camposDaRepeticao, lerErro, REPETICAO_VAZIA, type ErroDaApi } from './regrasDeRepeticao'
 
 type Categoria = { id: string; nome: string; tipo: 'Receita' | 'Despesa' }
@@ -13,13 +14,21 @@ type Compra = {
   valor: number
   dataCompra: string
   cartaoId: string
-  vencimentoFatura: string
-  mesFatura: string
+  /** Nulo numa compra estornada sem parcela cobrada (todas removidas). */
+  vencimentoFatura: string | null
+  mesFatura: string | null
   mesFaturaAjustado: string | null
   quantidadeParcelas: number
   parcelas: Parcela[]
   /** Recorrência que gerou a compra (ocorrência); nulo numa compra avulsa. */
   recorrenciaId: string | null
+  estornada: boolean
+  estornadaEm: string | null
+  /** Crédito gerado pelo estorno (0 se nada tinha sido cobrado). */
+  creditoGerado: number
+  parcelasRemovidas: number
+  /** Não estornada e já realizada: a API decide. */
+  podeEstornar: boolean
 }
 
 /** Ajuste de parcela em andamento: qual compra, qual parcela e o valor digitado. */
@@ -100,6 +109,9 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
   const [ajuste, setAjuste] = useState<Ajuste | null>(null)
   const [erro, setErro] = useState('')
   const [erroCampo, setErroCampo] = useState<ErroDaApi | null>(null)
+  const [estornando, setEstornando] = useState<Compra | null>(null)
+  const [avisoEstorno, setAvisoEstorno] = useState('')
+  const lista = useRef<HTMLDivElement>(null)
   const erroDe = (campo: string) => (erroCampo?.campo === campo ? erroCampo.mensagem : undefined)
 
   // Só compra à vista repete todo mês: com mais de 1 parcela a caixa fica desabilitada; marcá-la trava em 1.
@@ -206,6 +218,29 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
     await carregar()
   }
 
+  function abrirEstorno(c: Compra) {
+    setErro('')
+    setAvisoEstorno('')
+    setEstornando(c)
+  }
+
+  /** Fechou sem estornar: o foco volta ao botão "Estornar" da compra. */
+  function fecharEstorno() {
+    const id = estornando?.id
+    setEstornando(null)
+    if (id) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-estornar="${id}"]`)?.focus())
+  }
+
+  async function concluirEstorno() {
+    const c = estornando
+    setEstornando(null)
+    if (c && editando?.id === c.id) limpar()
+    if (c) setAvisoEstorno(`Compra "${c.descricao}" estornada.`)
+    // O botão "Estornar" some: o foco vai para a lista, que recarrega pelo filtro atual.
+    requestAnimationFrame(() => lista.current?.focus())
+    await carregar()
+  }
+
   const nomeCategoria = (id: string) => categorias.find((c) => c.id === id)?.nome ?? '—'
   const nomeCartao = (id: string) => cartoes.find((c) => c.id === id)?.nome ?? '—'
 
@@ -220,9 +255,10 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
 
       {erro && <p role="alert">{erro}</p>}
       {erroDaCarga && <p role="alert">{erroDaCarga}</p>}
+      <p role="status" className={avisoEstorno ? undefined : 'sr-only'}>{avisoEstorno}</p>
 
       <div className="grade">
-        <div className="card card-lista" aria-busy={carregando}>
+        <div className="card card-lista" aria-busy={carregando} ref={lista} tabIndex={-1} aria-label="Compras">
           <p className="filtros">
             <label>Mês da fatura <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>{' '}
             <label>Filtrar por cartão{' '}
@@ -240,13 +276,14 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
             <div className="tabela">
               <ul aria-label="Lista de compras" className="lista">
                 {compras.map((c) => {
-                  const parcelada = c.quantidadeParcelas > 1
+                  const parcelada = c.quantidadeParcelas > 1 && c.parcelas.length > 0
                   const aberta = parcelada && abertas.has(c.id)
                   return (
                   <li key={c.id}>
                     <span className="item-info">
                       <span className="item-titulo">{c.descricao}</span>
                       {c.recorrenciaId && <>{' '}<span className="badge" data-testid="selo-recorrente">Recorrente</span></>}
+                      {c.estornada && <>{' '}<span className="badge badge-neg" data-testid="selo-estornada">Estornada</span></>}
                       <span className="sep">{' · '}</span>{nomeCategoria(c.categoriaId)}
                       {' · '}<span className="item-valor">{moeda.format(c.valor)}</span>
                       {parcelada && (
@@ -257,8 +294,14 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
                       )}
                       {' · '}{nomeCartao(c.cartaoId)}
                       {' · comprada em '}{formatarData(c.dataCompra)}
-                      {' · fatura vence '}<strong>{formatarData(c.vencimentoFatura)}</strong>
+                      {c.vencimentoFatura && <>{' · fatura vence '}<strong>{formatarData(c.vencimentoFatura)}</strong></>}
                       {c.mesFaturaAjustado && ' (ajuste manual)'}
+                      {c.estornada && c.estornadaEm && (
+                        <span data-testid="detalhe-estorno">
+                          {' · estornada em '}{formatarData(c.estornadaEm)}
+                          {c.creditoGerado > 0 ? <>{' · crédito gerado '}<span className="item-valor">{moeda.format(c.creditoGerado)}</span></> : ' · sem crédito'}
+                        </span>
+                      )}
                     </span>{' '}
                     <span className="item-acoes">
                       {parcelada && (
@@ -269,9 +312,17 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
                           </button>{' '}
                         </>
                       )}
-                      <button type="button" aria-label={`Editar ${c.descricao}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
-                      <button type="button" aria-label={`Excluir ${c.descricao}`} onClick={() => excluir(c.id)}>Excluir</button>
-                      {c.recorrenciaId && aoGerenciarRecorrencia && (
+                      {!c.estornada && (
+                        <>
+                          <button type="button" aria-label={`Editar ${c.descricao}`} onClick={() => comecarEdicao(c)}>Editar</button>{' '}
+                          <button type="button" aria-label={`Excluir ${c.descricao}`} onClick={() => excluir(c.id)}>Excluir</button>
+                        </>
+                      )}
+                      {c.podeEstornar && (
+                        <>{' '}<button type="button" data-estornar={c.id} aria-haspopup="dialog"
+                          aria-label={`Estornar ${c.descricao}`} onClick={() => abrirEstorno(c)}>Estornar</button></>
+                      )}
+                      {!c.estornada && c.recorrenciaId && aoGerenciarRecorrencia && (
                         <>{' '}<button type="button" aria-label={`Gerenciar recorrência de ${c.descricao}`}
                           onClick={() => aoGerenciarRecorrencia(c.recorrenciaId!)}>Gerenciar recorrência</button></>
                       )}
@@ -310,7 +361,9 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
                                     </button>
                                     {!p.podeAjustar && (
                                       <small id={`sem-ajuste-${c.id}-${p.numero}`}>
-                                        {p.travada
+                                        {c.estornada
+                                          ? 'Compra estornada: não pode ser ajustada.'
+                                          : p.travada
                                           ? 'Fatura paga: não pode ser ajustada.'
                                           : 'Esta parcela recebe a diferença dos ajustes das anteriores.'}
                                       </small>
@@ -386,6 +439,10 @@ export default function Compras({ aoGerenciarRecorrencia }: { aoGerenciarRecorre
       </form>
         </div>
       </div>
+      {estornando && (
+        <DialogoEstorno compraId={estornando.id} descricao={estornando.descricao} aoFechar={fecharEstorno}
+          aoEstornar={concluirEstorno} />
+      )}
     </section>
   )
 }

@@ -1405,3 +1405,107 @@ button:disabled:hover {
     place-items: start center;
   }
 }
+
+/* ---------- Diálogo (estorno) ---------- */
+
+.dialogo {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--raio-card);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dialogo::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.dialogo h2 {
+  font-size: 20px;
+  margin-bottom: 12px;
+}
+
+.dialogo-corpo {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.dialogo-compra {
+  font-weight: 700;
+}
+
+.dialogo-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.botao-perigo {
+  background: var(--neg);
+  border-color: var(--neg);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.botao-perigo:hover {
+  background: var(--neg);
+  filter: brightness(1.08);
+}
+
+/* Mais específico que button:disabled, que trocaria o fundo por --surface e esconderia o texto. */
+.botao-perigo:disabled,
+.botao-perigo:disabled:hover {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--neg);
+  border-color: var(--neg);
+  filter: none;
+}
+
+/* ---------- Estornos nas faturas ---------- */
+
+.estornos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.estornos li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.aviso-credito {
+  padding: 12px 16px;
+  border-radius: var(--raio-campo);
+  background: var(--pos-soft);
+  color: var(--pos);
+  font-weight: 600;
+}
+
+.fatura-estornos {
+  display: grid;
+  gap: 10px;
+}
+
+.fatura-estornos h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.painel-estornos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+  font-size: 14px;
+}

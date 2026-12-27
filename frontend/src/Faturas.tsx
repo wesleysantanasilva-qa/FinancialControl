@@ -26,7 +26,24 @@ type Fatura = {
   podePagar: boolean
   podeDesfazerPagamento: boolean
   parcelas: ParcelaDaFatura[]
+  /** Soma das parcelas, antes dos créditos de estorno. `valor` é o líquido (a pagar). */
+  valorBruto: number
+  creditoAplicado: number
+  /** Paga sem pagamento: fechada com valor líquido zero (os créditos cobriram tudo). */
+  quitadaPorCredito: boolean
+  creditos: CreditoAplicado[]
 }
+/** Crédito de estorno abatido da fatura. */
+type CreditoAplicado = {
+  compraId: string
+  descricao: string
+  estornadaEm: string
+  valor: number
+  /** O crédito começou numa fatura de mês anterior (sobra que passou adiante). */
+  deMesAnterior: boolean
+}
+/** Crédito de estorno que sobrou num cartão, para as próximas faturas. */
+type CreditoAUtilizar = { cartaoId: string; cartaoNome: string; valor: number }
 
 /** Pagamento em andamento: de qual cartão e a data digitada. */
 type Pagamento = { cartaoId: string; data: string }
@@ -77,6 +94,7 @@ export default function Faturas() {
   const [pagando, setPagando] = useState<Pagamento | null>(null)
   const [erro, setErro] = useState('')
   const [versao, setVersao] = useState(0)
+  const [creditos, setCreditos] = useState<CreditoAUtilizar[]>([])
 
   useEffect(() => {
     let ativo = true
@@ -89,6 +107,15 @@ export default function Faturas() {
       .catch(() => { if (ativo) setErro('Não foi possível carregar as faturas') })
     return () => { ativo = false }
   }, [mes, versao])
+
+  // O crédito a utilizar é do cartão, não do mês: recarrega só depois de pagar ou desfazer.
+  useEffect(() => {
+    let ativo = true
+    api('/faturas/creditos-a-utilizar')
+      .then(async (r) => { if (ativo && r.ok) setCreditos(await r.json()) })
+      .catch(() => undefined)
+    return () => { ativo = false }
+  }, [versao])
 
   function trocarMes(quantidade: number) {
     setErro('')
@@ -142,6 +169,13 @@ export default function Faturas() {
 
       {erro && <p role="alert">{erro}</p>}
 
+      {creditos.map((c) => (
+        <div key={c.cartaoId} className="aviso-credito" role="note" aria-label={`Crédito a utilizar do ${c.cartaoNome}`}>
+          <strong>{c.cartaoNome}</strong>
+          <p data-testid="credito-a-utilizar">Crédito de estorno a utilizar nas próximas faturas: {moeda.format(c.valor)}</p>
+        </div>
+      ))}
+
       {faturas && faturas.length === 0 && (
         <p className="card vazio">Nenhuma fatura de cartão neste mês.</p>
       )}
@@ -156,15 +190,41 @@ export default function Faturas() {
               ? `Fatura aberta: ainda recebe compras. Ela pode ser paga a partir do fechamento, em ${formatarData(f.fechamento)}.`
               : f.situacao === 'Paga' && f.dataPagamento
                 ? `Fatura paga em ${formatarData(f.dataPagamento)}.`
-                : ''
+                : f.quitadaPorCredito
+                  ? 'Fatura quitada por crédito de estorno: não há valor a pagar.'
+                  : ''
             return (
               <article key={f.cartaoId} className="card fatura" aria-label={`Fatura ${f.cartaoNome}`}>
                 <header className="fatura-cabecalho">
                   <h3>{f.cartaoNome}{!f.cartaoAtivo && <small> (inativo)</small>}</h3>
-                  <strong className={`badge ${CLASSE_DA_SITUACAO[f.situacao]}`} data-testid="situacao-fatura">{f.situacao}</strong>
+                  <span className="item-acoes">
+                    <strong className={`badge ${CLASSE_DA_SITUACAO[f.situacao]}`} data-testid="situacao-fatura">{f.situacao}</strong>
+                    {f.quitadaPorCredito && <span className="badge badge-pos" data-testid="quitada-por-credito">Quitada por crédito</span>}
+                  </span>
                 </header>
 
                 <p className="resumo-destaque" data-testid="valor-fatura">{moeda.format(f.valor)}</p>
+
+                {f.creditoAplicado > 0 && (
+                  <section aria-label={`Estornos da fatura ${f.cartaoNome}`} className="fatura-estornos">
+                    <dl className="fatura-datas">
+                      <div><dt>Valor bruto</dt><dd data-testid="valor-bruto-fatura">{moeda.format(f.valorBruto)}</dd></div>
+                      <div><dt>Valor a pagar</dt><dd data-testid="valor-a-pagar-fatura">{moeda.format(f.valor)}</dd></div>
+                    </dl>
+                    <h4>Estornos aplicados</h4>
+                    <ul className="estornos" aria-label={`Estornos aplicados na fatura ${f.cartaoNome}`}>
+                      {f.creditos.map((c) => (
+                        <li key={c.compraId}>
+                          <span>
+                            {c.descricao}{' · estornada em '}{formatarData(c.estornadaEm)}
+                            {c.deMesAnterior && <>{' '}<span className="badge">De mês anterior</span></>}
+                          </span>
+                          <span className="item-valor" data-testid="valor-estorno">-{moeda.format(c.valor)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
 
                 <dl className="fatura-datas">
                   <div><dt>Fechamento</dt><dd data-testid="fechamento-fatura">{formatarData(f.fechamento)}</dd></div>

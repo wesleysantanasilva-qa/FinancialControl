@@ -16,12 +16,13 @@ namespace FinancialControl.Domain.Saldos;
 /// <param name="DespesasAtrasadas">Despesas do mês não pagas com vencimento anterior a hoje.</param>
 /// <param name="DespesasPagas">Despesas do mês já pagas.</param>
 /// <param name="FaturasCartao">
-/// Total das parcelas de compras no cartão que vencem no mês. Compra à vista tem uma parcela com o valor inteiro;
-/// o total de uma compra parcelada nunca é somado, só as parcelas do mês.
+/// Total das faturas de cartão que vencem no mês, pelo valor LÍQUIDO (soma das parcelas do mês menos os créditos de
+/// estorno abatidos). Compra à vista tem uma parcela com o valor inteiro; o total de uma compra parcelada nunca é
+/// somado, só as parcelas do mês.
 /// </param>
 /// <param name="FaturasPagas">
 /// Total das faturas de cartão pagas cujo mês (o do vencimento) é este, qualquer que seja a data do pagamento.
-/// Só entra no realizado; o projetado continua somando as parcelas (<paramref name="FaturasCartao"/>).
+/// Só entra no realizado; o projetado usa o valor das faturas (<paramref name="FaturasCartao"/>).
 /// </param>
 public sealed record SaldoDoMes(
     MesDeReferencia Mes,
@@ -53,10 +54,13 @@ public sealed record SaldoDoMes(
     /// Lançamentos de outros usuários ou de outros meses são ignorados.
     /// <paramref name="hoje"/> (data local do usuário) separa despesas pendentes de atrasadas.
     /// <paramref name="pagamentosDeFatura"/> entram no realizado pelo mês da fatura, não pela data do pagamento.
+    /// <paramref name="faturasDoMes"/>: as faturas do mês já com os créditos de estorno abatidos; com elas, o total de
+    /// faturas é a soma dos valores LÍQUIDOS (<see cref="Fatura.Valor"/>). Sem elas (nulo), soma as parcelas das
+    /// <paramref name="compras"/> que vencem no mês (o mesmo valor quando não há estorno).
     /// </summary>
     public static SaldoDoMes Calcular(string usuarioId, MesDeReferencia mes, IEnumerable<Receita> receitas,
         IEnumerable<Despesa> despesas, IEnumerable<Compra> compras, DateOnly hoje,
-        IEnumerable<PagamentoFatura>? pagamentosDeFatura = null)
+        IEnumerable<PagamentoFatura>? pagamentosDeFatura = null, IEnumerable<Fatura>? faturasDoMes = null)
     {
         decimal previstas = 0m, recebidas = 0m, pendentes = 0m, atrasadas = 0m, pagas = 0m, faturas = 0m,
             faturasPagas = 0m;
@@ -79,11 +83,20 @@ public sealed record SaldoDoMes(
             }
         }
 
-        foreach (var c in compras)
+        if (faturasDoMes is null)
         {
-            if (!c.PertenceA(usuarioId)) continue;
-            foreach (var p in c.Parcelas)
-                if (mes.Contem(p.Vencimento)) faturas += p.Valor;
+            foreach (var c in compras)
+            {
+                if (!c.PertenceA(usuarioId)) continue;
+                foreach (var p in c.Parcelas)
+                    if (mes.Contem(p.Vencimento)) faturas += p.Valor;
+            }
+        }
+        else
+        {
+            // O valor da fatura é o líquido (bruto − créditos de estorno), o mesmo da lista de faturas.
+            foreach (var f in faturasDoMes)
+                if (f.Cartao.PertenceA(usuarioId) && f.Mes == mes) faturas += f.Valor;
         }
 
         foreach (var pf in pagamentosDeFatura ?? [])

@@ -53,6 +53,8 @@ builder.Services.AddScoped<CartaoService>();
 builder.Services.AddScoped<ICompraRepositorio, CompraRepositorio>();
 builder.Services.AddScoped<CompraService>();
 builder.Services.AddScoped<IPagamentoFaturaRepositorio, PagamentoFaturaRepositorio>();
+builder.Services.AddScoped<ICreditoEstornoRepositorio, CreditoEstornoRepositorio>();
+builder.Services.AddScoped<CalculoDeFaturas>();
 builder.Services.AddScoped<FaturaService>();
 builder.Services.AddScoped<IRecorrenciaRepositorio, RecorrenciaRepositorio>();
 builder.Services.AddScoped<RecorrenciaService>();

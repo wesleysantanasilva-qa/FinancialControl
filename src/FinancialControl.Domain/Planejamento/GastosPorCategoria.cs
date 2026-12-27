@@ -8,7 +8,7 @@ public sealed record GastoPorCategoria(Guid? CategoriaId, string Nome, decimal V
 
 /// <summary>
 /// Consumo do mês somado por categoria. Despesas entram pela própria categoria; faturas, pela categoria de cada
-/// compra/parcela (nunca como uma categoria "Fatura"). A soma dos valores é sempre o consumo total.
+/// compra/parcela (nunca como uma categoria "Fatura"). A soma dos valores é sempre o consumo BRUTO (antes dos estornos, que o painel mostra à parte).
 /// </summary>
 public static class GastosPorCategoria
 {
@@ -25,7 +25,7 @@ public static class GastosPorCategoria
 
     /// <summary>
     /// Ordem: valor decrescente; empate por nome crescente. Categoria sem valor não aparece. Percentual = valor ÷
-    /// consumo total × 100 (em "Outras categorias", sobre a soma dos valores agrupados). Consumo zero: lista vazia.
+    /// consumo bruto × 100 (em "Outras categorias", sobre a soma dos valores agrupados). Consumo zero: lista vazia.
     /// </summary>
     public static IReadOnlyList<GastoPorCategoria> Calcular(IEnumerable<GastoLancado> gastos,
         IReadOnlyDictionary<Guid, string> nomes)

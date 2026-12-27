@@ -15,19 +15,40 @@ public record ParcelaDaFaturaDto(Guid CompraId, string Descricao, int Numero, in
         p.Compra.QuantidadeParcelas, p.Parcela.Valor, p.Compra.DataCompra, p.Compra.RecorrenciaId);
 }
 
+/// <summary>Um crédito de estorno abatido da fatura.</summary>
+/// <param name="CompraId">Compra estornada que gerou o crédito.</param>
+/// <param name="Descricao">Descrição da compra estornada.</param>
+/// <param name="EstornadaEm">Data do estorno.</param>
+/// <param name="Valor">Quanto deste crédito foi abatido desta fatura (positivo; a tela mostra negativo).</param>
+/// <param name="DeMesAnterior">O crédito começou a valer numa fatura de mês anterior (é a sobra que passou adiante).</param>
+public record CreditoAplicadoDto(Guid CompraId, string Descricao, DateOnly EstornadaEm, decimal Valor, bool DeMesAnterior)
+{
+    public static CreditoAplicadoDto De(Fatura f, CreditoAplicado c) => new(c.Credito.CompraId,
+        c.Credito.DescricaoDaCompra, c.Credito.EstornadaEm, c.Valor, c.Credito.MesAPartirDe.PrimeiroDia < f.Mes.PrimeiroDia);
+}
+
 /// <param name="Mes">Mês da fatura (AAAA-MM do vencimento).</param>
-/// <param name="Valor">Soma das parcelas da fatura.</param>
+/// <param name="Valor">Valor LÍQUIDO (a pagar): valor bruto − crédito aplicado, nunca negativo.</param>
+/// <param name="ValorBruto">Soma das parcelas da fatura.</param>
+/// <param name="CreditoAplicado">Soma dos créditos de estorno abatidos.</param>
 /// <param name="Situacao">Aberta, Fechada, Atrasada ou Paga, calculada com a data local do usuário.</param>
 /// <param name="PodePagar">Só faturas Fechadas ou Atrasadas podem ser pagas.</param>
-/// <param name="PodeDesfazerPagamento">Só faturas pagas.</param>
+/// <param name="PodeDesfazerPagamento">Só faturas com pagamento registrado.</param>
+/// <param name="QuitadaPorCredito">Paga sem pagamento: fechada com valor líquido 0,00 (créditos cobriram tudo).</param>
+/// <param name="Creditos">Créditos de estorno abatidos, na ordem em que foram aplicados.</param>
 public record FaturaDto(Guid CartaoId, string CartaoNome, bool CartaoAtivo, string Mes, DateOnly Fechamento,
     DateOnly Vencimento, decimal Valor, SituacaoFatura Situacao, DateOnly? DataPagamento, bool PodePagar,
-    bool PodeDesfazerPagamento, IReadOnlyList<ParcelaDaFaturaDto> Parcelas)
+    bool PodeDesfazerPagamento, IReadOnlyList<ParcelaDaFaturaDto> Parcelas, decimal ValorBruto, decimal CreditoAplicado,
+    bool QuitadaPorCredito, IReadOnlyList<CreditoAplicadoDto> Creditos)
 {
     public static FaturaDto De(Fatura f, DateOnly hoje) => new(f.Cartao.Id, f.Cartao.Nome, f.Cartao.Ativo,
         f.Mes.ToString(), f.Fechamento, f.Vencimento, f.Valor, f.SituacaoEm(hoje), f.Pagamento?.DataPagamento,
-        f.PodePagar(hoje), f.Paga, f.Parcelas.Select(ParcelaDaFaturaDto.De).ToList());
+        f.PodePagar(hoje), f.Paga, f.Parcelas.Select(ParcelaDaFaturaDto.De).ToList(), f.ValorBruto, f.CreditoAplicado,
+        f.QuitadaPorCreditoEm(hoje), f.CreditosAplicados.Select(c => CreditoAplicadoDto.De(f, c)).ToList());
 }
+
+/// <summary>Crédito de estorno que sobrou num cartão e será abatido das próximas faturas.</summary>
+public record CreditoAUtilizarDto(Guid CartaoId, string CartaoNome, decimal Valor);
 
 /// <summary>Data do pagamento opcional: sem ela, vale hoje (data local do usuário).</summary>
 public record PagamentoFaturaRequest(DateOnly? DataPagamento);
@@ -60,7 +81,12 @@ public static class FaturaEndpoints
             return erro is { } e ? Erro(e) : Results.Ok(faturas.Select(f => FaturaDto.De(f, hoje)));
         });
 
-        // Paga a fatura pelo valor total. Corpo opcional: { "dataPagamento": "AAAA-MM-DD" }; sem ele, paga hoje.
+        // Crédito de estorno a utilizar por cartão (só os que têm sobra), independente do mês.
+        grupo.MapGet("/creditos-a-utilizar", async (ClaimsPrincipal user, FaturaService servico, CancellationToken ct) =>
+            Results.Ok((await servico.CreditosAUtilizarAsync(UsuarioId(user), ct))
+                .Select(c => new CreditoAUtilizarDto(c.Cartao.Id, c.Cartao.Nome, c.Valor))));
+
+        // Paga a fatura pelo valor líquido. Corpo opcional: { "dataPagamento": "AAAA-MM-DD" }; sem ele, paga hoje.
         grupo.MapPost("/{cartaoId:guid}/{mes}/pagamento", async (Guid cartaoId, string mes,
             PagamentoFaturaRequest? req, HttpContext http, ClaimsPrincipal user, RelogioDoUsuario relogio,
             FaturaService servico, CancellationToken ct) =>
@@ -97,6 +123,7 @@ public static class FaturaEndpoints
             "Esta fatura ainda está aberta e recebe compras. Ela só pode ser paga a partir do dia do fechamento.",
             statusCode: 409),
         ErroFatura.JaPaga => Results.Problem("Esta fatura já está paga.", statusCode: 409),
+        ErroFatura.SemValorAPagar => Results.Problem("Fatura sem valor a pagar.", statusCode: 409),
         ErroFatura.NaoPaga => Results.Problem("Esta fatura não está paga: não há pagamento para desfazer.",
             statusCode: 409),
         ErroFatura.DataFutura => Results.Problem("A data do pagamento não pode ser futura.", statusCode: 400),
