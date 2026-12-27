@@ -25,7 +25,7 @@ public class PagamentoFatura
 
     public DateOnly DataPagamento { get; private set; }
 
-    /// <summary>Valor total da fatura no momento do pagamento.</summary>
+    /// <summary>Valor líquido da fatura (bruto − créditos de estorno) no momento do pagamento.</summary>
     public decimal ValorPago { get; private set; }
 
     public bool PertenceA(string usuarioId) => UsuarioId == usuarioId;

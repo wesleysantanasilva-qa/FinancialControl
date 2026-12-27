@@ -20,7 +20,11 @@ type Planejamento = {
     consumo: Variacao
     saldoProjetado: Variacao
   }
-  categorias: { itens: { categoriaId: string | null; nome: string; valor: number; percentual: number }[] }
+  categorias: {
+    itens: { categoriaId: string | null; nome: string; valor: number; percentual: number }[]
+    totalBruto: number
+    estornos: number
+  }
   fixoVariavel: { fixo: Parte; variavel: Parte }
 }
 
@@ -231,7 +235,8 @@ function Categorias({ p }: { p: Planejamento }) {
   const itens = p.categorias.itens
   if (itens.length === 0) return <p className="vazio" data-testid="categorias-vazio">Sem gastos neste mês</p>
   return (
-    <ul className="painel-categorias" aria-label="Lista de gastos por categoria">
+    <>
+      <ul className="painel-categorias" aria-label="Lista de gastos por categoria">
       {itens.map((c) => (
         <li key={c.categoriaId ?? 'outras'} data-testid="categoria-item">
           <span className="painel-categoria-texto">
@@ -243,7 +248,14 @@ function Categorias({ p }: { p: Planejamento }) {
           </span>
         </li>
       ))}
-    </ul>
+      </ul>
+      {p.categorias.estornos > 0 && (
+        <p className="painel-estornos">
+          <span data-testid="categorias-estornos">Estornos aplicados: -{moeda.format(p.categorias.estornos)}</span>
+          <span data-testid="categorias-total">Total: {moeda.format(p.categorias.totalBruto)}</span>
+        </p>
+      )}
+    </>
   )
 }
 
@@ -267,6 +279,9 @@ function FixoVariavel({ p }: { p: Planejamento }) {
           Variável (avulsos e parcelados): {moeda.format(variavel.valor)} ({formatarPercentual(variavel.percentual)})
         </li>
       </ul>
+      {p.categorias.estornos > 0 && (
+        <p className="nota" data-testid="fixo-variavel-nota">antes dos estornos</p>
+      )}
     </>
   )
 }

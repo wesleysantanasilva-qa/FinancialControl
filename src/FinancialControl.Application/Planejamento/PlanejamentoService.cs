@@ -28,7 +28,7 @@ public sealed class SemAportes : IFonteDeAportes
 /// <summary>Planejamento mensal (painel do Início): leitura sem efeitos colaterais além das ocorrências garantidas.</summary>
 public class PlanejamentoService(IReceitaRepositorio receitas, IDespesaRepositorio despesas, ICompraRepositorio compras,
     IPagamentoFaturaRepositorio pagamentosDeFatura, ICartaoRepositorio cartoes, ICategoriaRepositorio categorias,
-    IFonteDeAportes aportes)
+    IFonteDeAportes aportes, CalculoDeFaturas calculo)
 {
     /// <summary>
     /// Painel do <paramref name="mes"/> do usuário, comparado com o mês anterior. <paramref name="hoje"/> é a data
@@ -57,7 +57,10 @@ public class PlanejamentoService(IReceitaRepositorio receitas, IDespesaRepositor
         var vencendo = await despesas.ListarAsync(usuarioId, mes.Ano, mes.Mes, ct);
         var nasFaturas = await compras.ListarAsync(usuarioId, mes, cartaoId: null, ct);
         var faturasPagas = await pagamentosDeFatura.ListarDoMesAsync(usuarioId, mes, ct);
-        var lancamentos = new LancamentosDoMes(usuarioId, mes, hoje, doMes, vencendo, nasFaturas, faturasPagas);
+        var doUsuario = await cartoes.ListarAsync(usuarioId, somenteAtivos: false, ct);
+        var faturas = await calculo.DoMesAsync(usuarioId, mes, doUsuario, nasFaturas, faturasPagas, ct);
+        var lancamentos = new LancamentosDoMes(usuarioId, mes, hoje, doMes, vencendo, nasFaturas, faturasPagas,
+            faturas);
         var totalAportes = await aportes.TotalDoMesAsync(usuarioId, mes, ct);
         return (ResumoDoMes.De(lancamentos.Saldo, totalAportes), lancamentos);
     }

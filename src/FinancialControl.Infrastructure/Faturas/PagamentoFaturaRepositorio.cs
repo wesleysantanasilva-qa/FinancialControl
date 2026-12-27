@@ -34,6 +34,13 @@ public class PagamentoFaturaRepositorio(AppDbContext db) : IPagamentoFaturaRepos
         return dias.Select(MesDeReferencia.De).ToList();
     }
 
+    public Task<List<PagamentoFatura>> ListarDosCartoesAsync(string usuarioId, IReadOnlyCollection<Guid> cartaoIds,
+        CancellationToken ct = default)
+    {
+        var ids = cartaoIds.ToList();
+        return db.PagamentosFatura.Where(p => p.UsuarioId == usuarioId && ids.Contains(p.CartaoId)).ToListAsync(ct);
+    }
+
     public void Adicionar(PagamentoFatura pagamento) => db.PagamentosFatura.Add(pagamento);
 
     public void Remover(PagamentoFatura pagamento) => db.PagamentosFatura.Remove(pagamento);

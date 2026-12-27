@@ -78,16 +78,31 @@ public class Compra
     /// </summary>
     public bool VeioDeRecorrencia { get; private set; }
 
-    /// <summary>Parcelas em ordem de número (1, 2, ...). Compra à vista tem uma só.</summary>
+    /// <summary>Data do estorno (total); nulo se a compra não foi estornada. Não há desfazer estorno.</summary>
+    public DateOnly? EstornadaEm { get; private set; }
+
+    /// <summary>Crédito gerado pelo estorno: a soma das parcelas que já tinham sido cobradas (0,00 se nenhuma).</summary>
+    public decimal CreditoGerado { get; private set; }
+
+    /// <summary>Quantas parcelas o estorno apagou (as de faturas ainda abertas).</summary>
+    public int ParcelasRemovidas { get; private set; }
+
+    public bool Estornada => EstornadaEm is not null;
+
+    /// <summary>
+    /// Parcelas em ordem de número (1, 2, ...). Compra à vista tem uma só. Numa compra estornada, só as que já tinham
+    /// sido cobradas (as removidas pelo estorno foram apagadas); pode não sobrar nenhuma.
+    /// </summary>
     public IReadOnlyList<Parcela> Parcelas => _parcelas.OrderBy(p => p.Numero).ToList();
 
-    public int QuantidadeParcelas => _parcelas.Count;
+    /// <summary>Número de parcelas da compra, contando as removidas por um estorno.</summary>
+    public int QuantidadeParcelas => _parcelas.Count + ParcelasRemovidas;
 
-    /// <summary>Vencimento da 1ª parcela.</summary>
-    public DateOnly VencimentoFatura => ObterParcela(1)!.Vencimento;
+    /// <summary>Vencimento da 1ª parcela; nulo só numa compra estornada sem parcelas cobradas (todas removidas).</summary>
+    public DateOnly? VencimentoFatura => ObterParcela(1)?.Vencimento;
 
-    /// <summary>Mês da fatura da 1ª parcela.</summary>
-    public MesDeReferencia MesFatura => MesDeReferencia.De(VencimentoFatura);
+    /// <summary>Mês da fatura da 1ª parcela; nulo quando <see cref="VencimentoFatura"/> é nulo.</summary>
+    public MesDeReferencia? MesFatura => VencimentoFatura is { } v ? MesDeReferencia.De(v) : null;
 
     public bool TemParcelaTravada => _parcelas.Any(p => p.Travada);
 
@@ -99,7 +114,51 @@ public class Compra
     /// (O valor pedido ainda pode ser recusado por deixar uma posterior abaixo de R$ 0,01.)
     /// </summary>
     public bool PodeAjustarParcela(int numero) =>
-        ObterParcela(numero) is { Travada: false } && _parcelas.Any(p => p.Numero > numero && !p.Travada);
+        !Estornada && ObterParcela(numero) is { Travada: false } && _parcelas.Any(p => p.Numero > numero && !p.Travada);
+
+    /// <summary>
+    /// Mesmo critério de <see cref="PodeAjustarParcela(int)"/>, tratando também como travadas as parcelas dos meses
+    /// <paramref name="mesesBloqueados"/> (faturas quitadas por crédito de estorno, que não gravam a trava).
+    /// </summary>
+    public bool PodeAjustarParcela(int numero, IReadOnlySet<MesDeReferencia> mesesBloqueados) =>
+        !Estornada && ObterParcela(numero) is { Travada: false } p && !mesesBloqueados.Contains(p.MesFatura)
+        && _parcelas.Any(x => x.Numero > numero && !x.Travada && !mesesBloqueados.Contains(x.MesFatura));
+
+    /// <summary>
+    /// Estorno TOTAL em <paramref name="hoje"/>: as parcelas de faturas Abertas são apagadas e as já cobradas ficam
+    /// no histórico e somam o crédito. <paramref name="situacaoDaFatura"/> dá a situação da fatura de cada mês (a regra
+    /// da fatura); parcela travada (fatura paga) é sempre cobrada. Só compra já realizada (data ≤ hoje) e ainda não
+    /// estornada. Devolve a classificação e o crédito a gravar (nulo se o crédito é zero).
+    /// </summary>
+    /// <param name="aPartirDe">Vencimento da fatura do cartão em que uma compra feita hoje cairia.</param>
+    public (ClassificacaoDoEstorno Classificacao, Faturas.CreditoEstorno? Credito) Estornar(DateOnly hoje,
+        Func<MesDeReferencia, Faturas.SituacaoFatura> situacaoDaFatura, DateOnly aPartirDe)
+    {
+        if (ValidarEstorno(hoje) is { } erro) throw new InvalidOperationException($"A compra não pode ser estornada: {erro}.");
+        var classificacao = ClassificarEstorno(situacaoDaFatura);
+        foreach (var removida in classificacao.Removidas) _parcelas.Remove(removida);
+        EstornadaEm = hoje;
+        CreditoGerado = classificacao.Credito;
+        ParcelasRemovidas = classificacao.Removidas.Count;
+        var credito = classificacao.Credito > 0m
+            ? Faturas.CreditoEstorno.Criar(UsuarioId, Id, Descricao, CartaoId, CategoriaId, classificacao.Credito, hoje,
+                aPartirDe)
+            : null;
+        return (classificacao, credito);
+    }
+
+    /// <summary>O que um estorno faria agora, sem mudar nada (a prévia usa exatamente esta classificação).</summary>
+    public ClassificacaoDoEstorno ClassificarEstorno(Func<MesDeReferencia, Faturas.SituacaoFatura> situacaoDaFatura) =>
+        ClassificacaoDoEstorno.Classificar(Parcelas.Select(p =>
+            (p, p.Travada ? Faturas.SituacaoFatura.Paga : situacaoDaFatura(p.MesFatura))));
+
+    /// <summary>Nulo se a compra pode ser estornada em <paramref name="hoje"/>.</summary>
+    public ErroEstorno? ValidarEstorno(DateOnly hoje)
+    {
+        if (Estornada) return ErroEstorno.JaEstornada;
+        if (DataCompra > hoje) return ErroEstorno.CompraFutura;
+        return null;
+    }
 
     /// <summary>
     /// Lança a compra no <paramref name="cartao"/> e gera as parcelas.
@@ -194,6 +253,7 @@ public class Compra
     public void Alterar(string descricao, Guid categoriaId, decimal valor, DateOnly dataCompra, Cartao cartao,
         DateOnly hoje, MesDeReferencia? mesFaturaAjustado = null, int quantidadeParcelas = 1)
     {
+        if (Estornada) throw new InvalidOperationException("Compra estornada não pode ser alterada.");
         if (!cartao.Ativo && cartao.Id != CartaoId)
             throw new InvalidOperationException("Cartão inativo não recebe novas compras.");
 
@@ -221,6 +281,7 @@ public class Compra
     /// <param name="valor">Novo valor, já validado (positivo, até 2 casas): ver <see cref="ValidarValor"/>.</param>
     public ErroAjusteParcela? AjustarParcela(int numero, decimal valor)
     {
+        if (Estornada) throw new InvalidOperationException("Compra estornada não pode ser alterada.");
         if (ValidarValor(valor) is { } erroValor) throw new ArgumentException(erroValor.ToString(), nameof(valor));
 
         var parcela = ObterParcela(numero);

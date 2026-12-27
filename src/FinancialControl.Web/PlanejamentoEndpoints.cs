@@ -28,9 +28,12 @@ public record ComparacaoDto(string MesAnterior, VariacaoDto Receitas, VariacaoDt
 /// <param name="CategoriaId">Nulo em "Outras categorias".</param>
 public record CategoriaDoMesDto(Guid? CategoriaId, string Nome, decimal Valor, decimal Percentual);
 
-public record CategoriasDoMesDto(IReadOnlyList<CategoriaDoMesDto> Itens);
+/// <param name="Itens">Sobre o consumo BRUTO (antes dos estornos): somam <paramref name="TotalBruto"/>.</param>
+/// <param name="TotalBruto">Consumo antes dos estornos. TotalBruto − Estornos = consumo.total.</param>
+/// <param name="Estornos">Créditos de estorno abatidos das faturas que vencem no mês.</param>
+public record CategoriasDoMesDto(IReadOnlyList<CategoriaDoMesDto> Itens, decimal TotalBruto, decimal Estornos);
 
-/// <param name="Percentual">Nulo com consumo zero.</param>
+/// <param name="Percentual">Sobre o consumo bruto (antes dos estornos); nulo com consumo zero.</param>
 public record ParteDoConsumoDto(decimal Valor, decimal? Percentual);
 
 public record FixoVariavelDto(ParteDoConsumoDto Fixo, ParteDoConsumoDto Variavel);
@@ -72,7 +75,8 @@ public record PlanejamentoDto(
             new ComparacaoDto(p.Comparacao.MesAnterior.ToString(), VariacaoDto.De(p.Comparacao.Receitas),
                 VariacaoDto.De(p.Comparacao.Consumo), VariacaoDto.De(p.Comparacao.SaldoProjetado)),
             new CategoriasDoMesDto(p.Categorias
-                .Select(g => new CategoriaDoMesDto(g.CategoriaId, g.Nome, g.Valor, g.Percentual)).ToList()),
+                .Select(g => new CategoriaDoMesDto(g.CategoriaId, g.Nome, g.Valor, g.Percentual)).ToList(),
+                p.TotalBruto, p.Estornos),
             new FixoVariavelDto(new ParteDoConsumoDto(p.FixoVariavel.Fixo, p.FixoVariavel.PercentualFixo),
                 new ParteDoConsumoDto(p.FixoVariavel.Variavel, p.FixoVariavel.PercentualVariavel)));
     }

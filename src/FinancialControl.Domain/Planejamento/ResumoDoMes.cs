@@ -8,7 +8,7 @@ namespace FinancialControl.Domain.Planejamento;
 /// </summary>
 /// <param name="TotalReceitas">Previstas + recebidas, pelo mês de referência.</param>
 /// <param name="ConsumoDespesas">Despesas do mês (pendentes, atrasadas e pagas), pelo vencimento.</param>
-/// <param name="ConsumoFaturas">Valor total das faturas que vencem no mês, qualquer situação.</param>
+/// <param name="ConsumoFaturas">Valor líquido (bruto − créditos de estorno) das faturas que vencem no mês, qualquer situação.</param>
 /// <param name="Aportes">Aportes em objetivos do mês (fase 3); não entram no consumo.</param>
 public sealed record ResumoDoMes(MesDeReferencia Mes, decimal TotalReceitas, decimal ConsumoDespesas,
     decimal ConsumoFaturas, decimal Aportes)

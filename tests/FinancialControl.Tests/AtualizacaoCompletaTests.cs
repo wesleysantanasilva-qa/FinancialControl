@@ -142,4 +142,18 @@ public class AtualizacaoCompletaTests : IAsyncLifetime
         Assert.Equal(1000.00m, parcelas.Sum(p => p.Valor));
         Assert.Equal(new DateOnly(2026, 12, 17), compra.VencimentoFatura);
     }
+
+    [Fact]
+    public async Task Compra_legada_fica_nao_estornada_e_sem_creditos_depois_da_atualizacao()
+    {
+        await MigrarComDadosLegadosAteAUltimaAsync();
+
+        await using var db = _banco.NovoContexto();
+        var compra = await db.Compras.Include(c => c.Parcelas).SingleAsync();
+
+        Assert.Equal((false, (DateOnly?)null, 0.00m, 0, 3),
+            (compra.Estornada, compra.EstornadaEm, compra.CreditoGerado, compra.ParcelasRemovidas,
+                compra.QuantidadeParcelas));
+        Assert.Empty(await db.CreditosEstorno.ToListAsync());
+    }
 }

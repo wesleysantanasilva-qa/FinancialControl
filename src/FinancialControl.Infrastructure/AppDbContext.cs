@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Compra> Compras => Set<Compra>();
     public DbSet<PagamentoFatura> PagamentosFatura => Set<PagamentoFatura>();
     public DbSet<Recorrencia> Recorrencias => Set<Recorrencia>();
+    public DbSet<CreditoEstorno> CreditosEstorno => Set<CreditoEstorno>();
 
     /// <summary>Mês AAAA-MM gravado como texto (receitas, compras e ocorrências de recorrência).</summary>
     private static ValueConverter<MesDeReferencia, string> MesComoTexto() =>
@@ -154,6 +155,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             b.Ignore(c => c.EhOcorrencia);
             b.HasOne<Recorrencia>().WithMany().HasForeignKey(c => c.RecorrenciaId).OnDelete(DeleteBehavior.SetNull);
             b.HasIndex(c => new { c.RecorrenciaId, c.MesOcorrencia }).IsUnique();
+            // Estorno (US10): compras existentes ficam não estornadas, sem crédito e sem parcelas removidas.
+            b.Property(c => c.EstornadaEm).IsRequired(false);
+            b.Property(c => c.CreditoGerado).HasPrecision(14, 2).HasDefaultValue(0m);
+            b.Property(c => c.ParcelasRemovidas).HasDefaultValue(0);
+            b.Ignore(c => c.Estornada);
         });
 
         builder.Entity<Recorrencia>(b =>
@@ -226,6 +232,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // Uma fatura (cartão + mês) tem no máximo um pagamento.
             b.HasIndex(p => new { p.CartaoId, p.MesFatura }).IsUnique();
             b.HasIndex(p => new { p.UsuarioId, p.MesFatura });
+        });
+
+        builder.Entity<CreditoEstorno>(b =>
+        {
+            b.ToTable("CreditosEstorno", t => t.HasCheckConstraint("CK_CreditosEstorno_Valor", "\"Valor\" >= 0.01"));
+            b.HasKey(c => c.Id);
+            b.Property(c => c.Id).ValueGeneratedNever();
+            b.Property(c => c.UsuarioId).IsRequired();
+            b.Property(c => c.DescricaoDaCompra).HasMaxLength(Compra.TamanhoMaximoDescricao).IsRequired();
+            b.Property(c => c.Valor).HasPrecision(14, 2);
+            b.Property(c => c.EstornadaEm).IsRequired();
+            b.Property(c => c.APartirDe).IsRequired();
+            b.Ignore(c => c.MesAPartirDe);
+            b.HasOne<IdentityUser>().WithMany().HasForeignKey(c => c.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            // Compra estornada não pode ser excluída (serviço); as FKs só garantem a integridade.
+            b.HasOne<Compra>().WithMany().HasForeignKey(c => c.CompraId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<Cartao>().WithMany().HasForeignKey(c => c.CartaoId).OnDelete(DeleteBehavior.NoAction);
+            b.HasOne<Categoria>().WithMany().HasForeignKey(c => c.CategoriaId).OnDelete(DeleteBehavior.NoAction);
+            // Uma compra gera no máximo um crédito (também protege de dois estornos ao mesmo tempo).
+            b.HasIndex(c => c.CompraId).IsUnique();
+            b.HasIndex(c => new { c.UsuarioId, c.CartaoId });
         });
     }
 }
